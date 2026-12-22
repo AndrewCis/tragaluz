@@ -1,0 +1,34 @@
+{
+ "design": "lim28off_zv_v1",
+ "build": "zve1_202",
+ "camera": "ZV-E1, firmware 2.02",
+ "kind": "ram_words",
+ "title": "High-ISO LIM28 spatial clamping limiter bypass in video",
+ "artifact_sha256": "8e1ee4c48ee1c94c9edd6fe71f6633b7ba689d71ca4998feb1a421bf7b49de2a",
+ "sites": [
+  {
+   "ram_address": "0x2040958",
+   "old": "00000000",
+   "new": "00000001",
+   "what": "LIM28 byte (+3) = 1: disables high-ISO LIM28 stage in CAMNRS"
+  }
+ ],
+ "guards": [
+  {
+   "ram_address": "0x9163d0",
+   "bytes": "40f2e076c0f20426",
+   "what": "CAMNRS setup loading flag_block base 0x20407e0"
+  },
+  {
+   "ram_address": "0x3806c2",
+   "bytes": "99f87911",
+   "what": "CAMNRS::job_YC_CalcParam reading [sb, #0x179] (CamNrOnOff)"
+  },
+  {
+   "ram_address": "0x204095c",
+   "bytes": "00000000",
+   "what": "adjacent BSS word after CAMNR/LIM28 flag word"
+  }
+ ],
+ "restore": "put back word to 00000000, or a cold boot (battery out for 10 seconds)"
+}

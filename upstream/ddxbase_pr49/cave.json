@@ -1,0 +1,15 @@
+{
+ "source": "https://github.com/ArcaneLantern/zve1-open-gate-test/pull/49 contrib/zv-e1/ddxbase/emu_ddxbase.py",
+ "revision": "b8ad1659d2de3d8faf4c6acf02ca460343c3e1ed",
+ "cave": "0xc0ff40",
+ "bytes": "2b46d6f800c02cf4005cbcf50c6f02d0bcf5026f48d1d2f800c04ff6ff7ef44542d092f814c01cf0020f3dd1b3f800c040f6681ef44537d9b2f81ce0f44533d00fb48ab000200021cde90001cde90201cde90401cde906014ff40040089030796021084010308df82400684608a94a46b1f4b5fe9df814c01cf0020f09d0288840f62031091a03dd686800eb5100686001200df1280e9ee80f0018bf6a46b1f467f80eb0b1f4ebbdb1f462f8b1f4e7bd",
+ "commit_at": "0x8c1bb8",
+ "commit_bytes": "4ef3c2b9",
+ "targets": {
+  "LIVE": "0x8c1bb8",
+  "RESUME": "0x8c1bbe",
+  "CAVE": "0xc0ff40",
+  "FN_LOOKUP_DESC": "0x8c1d1e",
+  "FN_LOAD_DDX": "0x8c10b0"
+ }
+}

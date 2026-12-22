@@ -1,0 +1,34 @@
+{
+ "design": "nrvoff_zv_v1",
+ "build": "zve1_202",
+ "camera": "ZV-E1, firmware 2.02",
+ "kind": "ram_words",
+ "title": "Temporal 3DNR bypass (CamNrv mode 1) in video",
+ "artifact_sha256": "8e1ee4c48ee1c94c9edd6fe71f6633b7ba689d71ca4998feb1a421bf7b49de2a",
+ "sites": [
+  {
+   "ram_address": "0x19967e4",
+   "old": "00000000",
+   "new": "00010000",
+   "what": "CamNrv state word: +1 byte (0x19967e5 = 0x1996738 + 0xad) 0 -> 1 forces CamNrv mode 1 (temporal 3DNR bypass)"
+  }
+ ],
+ "guards": [
+  {
+   "ram_address": "0x4b2134",
+   "bytes": "46f238725844c0f2991292f8ad20",
+   "what": "CamNrv caller loading 0x1996738 and reading [r2, #0xad]"
+  },
+  {
+   "ram_address": "0x19967e0",
+   "bytes": "00000000",
+   "what": "adjacent BSS word before CamNrv flag word"
+  },
+  {
+   "ram_address": "0x19967e8",
+   "bytes": "00000000",
+   "what": "adjacent BSS word after CamNrv flag word"
+  }
+ ],
+ "restore": "put back word to 00000000, or a cold boot (battery out for 10 seconds)"
+}

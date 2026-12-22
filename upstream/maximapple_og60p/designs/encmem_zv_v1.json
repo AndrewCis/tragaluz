@@ -1,0 +1,30 @@
+{
+ "design": "encmem_zv_v1",
+ "title": "Encoder LD memory for 3840x2560 59.94p / 50p long-GOP (ZV-E1 2.02): unit-type row 3 LD block 0x474 (50,790,400 B) -> 0x486 (100,794,368 B)",
+ "generated_by": "windows/tools/modding/zve1/gen_og60p_zv.py",
+ "status": "OFFLINE-EMULATED ONLY - not yet tested on physical hardware. CAVEAT: ZV-E1 2.02 ships vcd_firmware_imola2.bin SW_VER_45_21_10_0.",
+ "build": "zve1_202",
+ "artifact_sha256": {
+  "libmpr.so": "e45dde41291cf45dd80897e0d9fa03818c1cdc14ae4d466c64f3d48af419e7cd",
+  "av-cam.bin": "36b49addab28db7010966b2ac2b89b75a0c99e8a8fa0e33c331f2733d15eb455"
+ },
+ "apply_after": "ogfile2560_60p_zv_v1",
+ "requires": "ogfile2560_hs_s_zv_v2 (M19) / v1 (L19): 'old' is 0x474, not stock 0x473",
+ "blocks": {
+  "0x474": 50790400,
+  "0x486": 100794368,
+  "parent": "0x668"
+ },
+ "patches": [
+  {
+   "binary": "av-cam.bin",
+   "kind": "A0-unit-ld",
+   "file_off": "0x38f87c",
+   "va": "0xffffffc00138f87c",
+   "old": "74040000",
+   "new": "86040000",
+   "note": "unit-type row 3, LD block id 0x474 -> 0x486",
+   "code": false
+  }
+ ]
+}

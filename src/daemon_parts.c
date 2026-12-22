@@ -1,0 +1,1328 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * opengated.c - resident open-gate program for a Sony ZV-E1, firmware 2.02, NTSC: 4224 x 2816 at 23.98p.
+ *
+ * It is started at every power-on from /usr/bin/startBTCore.sh and always starts with the camera at factory
+ * 16:9. Holding the toggle button (C1) for 1.5 s in PHOTO mode applies open gate; holding it again puts the
+ * factory state back. No file of Sony's programs is changed: every picture change is made in memory only.
+ *
+ * Origin. The hardware layer (memory transfers, key reading, on-screen text, tally lamp, card look-up) is
+ * OpenGate Studio's persistent/common/opengated.c, itself derived from ImweBa/fx3a-open-gate V8; the
+ * 4224 x 2816 tables are ArcaneLantern's. See NOTICE.md. The main loop, the apply engine (og_engine.c) and
+ * the start-up rules around them were rewritten for this project; the author's notes lists what and why.
+ */
+#define _GNU_SOURCE
+#include <stdint.h>
+#include <stddef.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include <fcntl.h>
+#include <errno.h>
+#include <dirent.h>
+#include <dlfcn.h>
+#include <signal.h>
+#include <time.h>
+#include <sched.h>
+#include <sys/mman.h>
+#include <sys/file.h>
+#include <sys/stat.h>
+#include <sys/ioctl.h>
+#include <sys/resource.h>
+
+#include "body_config.h"
+#include "og_engine.h"
+#include "og_safety.h"
+#include "og_rules.h"
+
+/* What the 29.97p tables say otherwise in body_config.h. */
+#ifndef OG_ON_SCREEN
+#define OG_ON_SCREEN   "OPEN GATE 4224X2816"
+#define OG_RECORD_TEXT "0x8c0"
+#endif
+
+enum { DOM_CP = 0, DOM_AVCAM = 2, DOM_LIBMPR = 3 };   /* as in og_sites.h */
+
+/*@DEFS@*/
+#define OG_POLL_US         100000u   /* one turn of the main loop */
+#define OG_LOCK_PATH       "/tmp_wbshd/opengated.lock"
+#define OG_STATUS_PATH     "/tmp_wbshd/opengated_status.txt"
+#define OG_EVENTS_PATH     "/tmp_wbshd/opengated_events.txt"
+#define OG_EVENTS_MAX      24000L
+#define OG_BOOT_PATH       "/setting/opengated_boot.txt"
+#define OG_BOOT_PATH_RAM   "/tmp_wbshd/opengated_boot.txt"
+#define OG_SELFCHECK_PATH  "/tmp_wbshd/opengated_selfcheck.txt"
+#define OG_COMPAT_PATH     "/tmp_wbshd/opengated_compat.txt"
+#define OG_PROBE_PATH      "/tmp_wbshd/opengated_probe.txt"
+#define OG_DEFECTS_PATH    "/tmp_wbshd/opengated_defects.txt"
+#define OG_DEFECTS_RAW     "/tmp_wbshd/opengated_defects.bin"
+
+/*@TYPES@*/
+static struct og_rules g_rules;
+static int             g_ram_test = 0;
+static int             g_last_rc = 0;
+static uint32_t        g_on_count = 0, g_off_count = 0, g_fail_count = 0;
+
+static volatile sig_atomic_t g_stop = 0;
+static void stop_signal(int sig) { (void)sig; g_stop = 1; }
+static int             g_from_boot = 0;
+static int             g_gone = 0;           /* its file is no longer on /setting: nothing more is written there (look_for_self) */
+
+/* Each is used once, in main. Without this the compiler stopped folding them into main once look_for_self came in, and the program
+ * grew by 700 bytes for nothing: the installer, which carries it, has to fit in one transfer over USB. */
+static int read_toggle_pressed(int fd_mem, struct og_im *im) __attribute__((always_inline));
+static int card_says_off(void) __attribute__((always_inline));
+static int change_state(struct og_libs *libs, struct og_im *im, int on, uint32_t mode, const char *why, struct og_report *r) __attribute__((always_inline));
+static void say_result(struct og_libs *libs, struct og_im *im, int fd_im_ro, int on, int rc) __attribute__((always_inline));
+static int coprocessor_reset(struct og_libs *libs, struct og_im *im) __attribute__((always_inline));
+
+/*@FILES@*/
+/*@HW@*/
+/* ------------------------------------------------------------------ the engine's view of the camera's memory */
+
+static int mem_read(void *vctx, uint8_t dom, uint32_t addr, uint8_t *out, uint32_t len) {
+    struct og_ctx *ctx = (struct og_ctx *)vctx;
+    if (dom == DOM_CP) return cp_read(ctx, addr, out, len);
+    if (dom == DOM_AVCAM)
+        return pread(ctx->fd_mem, out, len, (off_t)(OG_AVCAM_PHYS_BASE + addr)) == (ssize_t)len ? OG_OK : OG_ERR_IO;
+    if (dom == DOM_LIBMPR)
+        return pread(ctx->fd_im_mem, out, len, (off_t)(ctx->im->libmpr_base + addr)) == (ssize_t)len ? OG_OK : OG_ERR_IO;
+    return OG_ERR_IO;
+}
+
+static int mem_write(void *vctx, uint8_t dom, uint32_t addr, const uint8_t *data, uint32_t len) {
+    struct og_ctx *ctx = (struct og_ctx *)vctx;
+    if (dom == DOM_CP) return cp_write(ctx, addr, data, len);
+    if (dom == DOM_AVCAM) {
+        uint64_t start = OG_AVCAM_PHYS_BASE + (uint64_t)addr;
+        uint64_t page = start & ~(OG_PAGE_SIZE - 1ULL);
+        uint64_t map_len = ((start + (uint64_t)len + OG_PAGE_SIZE - 1ULL) & ~(OG_PAGE_SIZE - 1ULL)) - page;
+        void *m = mmap(NULL, map_len, PROT_READ | PROT_WRITE, MAP_SHARED, ctx->fd_mem, (off_t)page);
+        if (m == MAP_FAILED) return OG_ERR_MMAP;
+        memcpy((uint8_t *)m + (start - page), data, len);
+        __asm__ volatile("dsb ish" ::: "memory");
+        munmap(m, map_len);
+        return OG_OK;
+    }
+    if (dom == DOM_LIBMPR)
+        return pwrite(ctx->fd_im_mem, data, len, (off_t)(ctx->im->libmpr_base + addr)) == (ssize_t)len ? OG_OK : OG_ERR_IO;
+    return OG_ERR_IO;
+}
+
+/* A change is made in one mode from its first write to its last: photo mode, or USB for a put back before stopping (og_rules.c). */
+#define OG_LATE_MS     400       /* a turn of the loop takes 100 ms. A change takes seconds, and the lamp and the text too */
+#define OG_LOOK_TRIES  5         /* a look that cannot be done is repeated once a second; after this many, take it as gone */
+static uint32_t g_change_mode = 0xffffffffu;
+static int mem_in_movie(void *vctx) {
+    struct og_ctx *ctx = (struct og_ctx *)vctx;
+    uint32_t sysmode = OG_SYSMODE_MOVIE;
+    if (im_read_u32(ctx->fd_im_mem, ctx->im->appfw_base + OG_APPFW_SYSMODE_OFF, &sysmode) != 0) return 1;
+    return sysmode == OG_SYSMODE_MOVIE || sysmode != g_change_mode;
+}
+
+static struct og_io io_of(struct og_ctx *ctx) {
+    struct og_io io = { ctx, mem_read, mem_write, mem_in_movie, NULL };
+    return io;
+}
+
+/* The same question in the middle of movie mode, where og_engine_aside() works: only whether the mode is still the one it began in. */
+static int mem_mode_left(void *vctx) {
+    struct og_ctx *ctx = (struct og_ctx *)vctx;
+    uint32_t sysmode = 0;
+    return im_read_u32(ctx->fd_im_mem, ctx->im->appfw_base + OG_APPFW_SYSMODE_OFF, &sysmode) != 0 || sysmode != g_change_mode;
+}
+static uint32_t g_text_mode = OG_MODE_PHOTO;           /* the mode the text on the screen belongs to: it goes when that mode is left */
+static int text_is_late(uint32_t mode);
+#define OG_PILL_OFF(mode) text_is_late(mode)
+/* The version to be published: texts for somebody who reads Spanish and for somebody who reads English, with the letters that there are. */
+#define OG_TEXT_NO    "ERROR"
+#define OG_TEXT_BATT  "BATERIA OUT 10 S"
+#define OG_TEXT_STOP  "NO REC - FOTO MODE"
+#define OG_TEXT_PHOTO "FOTO MODE"
+#define OG_TEXT_BACK  "FOTO MODE"
+
+/*@OSD@*/
+/* ------------------------------------------------------------------ what happened, on the RAM disk only */
+
+static long long now_ms(void) {
+    struct timespec t;
+    if (clock_gettime(CLOCK_MONOTONIC, &t) != 0) return 0;
+    return (long long)t.tv_sec * 1000LL + (long long)t.tv_nsec / 1000000LL;
+}
+
+__attribute__((format(printf, 1, 2)))
+static void event(const char *fmt, ...) {
+    struct stat st;
+    if (stat(OG_EVENTS_PATH, &st) == 0 && st.st_size > OG_EVENTS_MAX) return;
+    FILE *fp = fopen(OG_EVENTS_PATH, "a");
+    if (!fp) return;
+    va_list ap;
+    fprintf(fp, "[%lld ms] ", now_ms());
+    va_start(ap, fmt);
+    vfprintf(fp, fmt, ap);
+    va_end(ap);
+    fputc('\n', fp);
+    fclose(fp);
+}
+
+/* ------------------------------------------------------------------ uninstalled while it slept inside a memory image */
+
+/* The camera may one day wake from a memory image saved while this program ran, after the program was uninstalled. The program is
+ * then alive again, and the kernel still holds the file it was started from, its name and where it was on the flash: asking for
+ * the path says nothing. A listing of /setting reads the folder itself, and Sony reads that again from the flash when it wakes
+ * (invalidate cnflasha2; and BusPower empties the file memory). If this program is not in it two looks in a row, while a file the
+ * camera always has is, it was taken away: it puts the factory state back, if it has to, and goes, and from then on it writes
+ * nothing more to the flash. Started from startBTCore.sh it counts as seen there from the start: the start line has just read its
+ * file. Otherwise only once a listing has shown it. In a RAM test it is not installed, and only notes what it saw the first time. Its own file is never opened
+ * for this, and the camera mounts /setting with noatime. */
+#define OG_SETTING_DIR   "/setting"
+#define OG_SELF_NAME     "opengated"
+#define OG_ALWAYS_NAME   "cxd90057.dtb"       /* the board description: the kernel is started with it */
+#define OG_LIST_EVERY    20u
+#define OG_LIST_TIMES    2
+
+/* 1 = there; 0 = not there, the folder read to its end and the camera's own file in it; -1 = cannot tell. */
+static int on_setting(void) {
+    DIR *d = opendir(OG_SETTING_DIR);
+    if (!d) return -1;
+    int self = 0, always = 0;
+    struct dirent *e;
+    errno = 0;
+    while ((e = readdir(d)) != NULL) {
+        if (strcmp(e->d_name, OG_SELF_NAME) == 0) self = 1;
+        else if (strcmp(e->d_name, OG_ALWAYS_NAME) == 0) always = 1;
+    }
+    int err = errno;
+    closedir(d);
+    return err || !always ? -1 : self;
+}
+
+#define OG_LOOK_AGAIN_US 300000u           /* not there, right before a write: once more, this much later, before it is believed */
+static int g_seen = 0, g_missing = 0;
+
+/* One look. As on_setting(); and two in a row that do not find it, once it has been seen there, and it stops. */
+static int look_once(void) {
+    static int told = 0;
+    int r = on_setting();
+    if (r >= 0 && !told) {
+        told = 1;
+        event("listing of /setting read, this program %s", r ? "in it" : "not in it");
+    }
+    if (g_ram_test) return r;                  /* not installed: it only says what it sees */
+    if (r == 1) {
+        g_seen = 1;
+        g_missing = 0;
+    } else if (r == 0 && g_seen && ++g_missing >= OG_LIST_TIMES) {
+        g_gone = 1;
+        g_stop = 1;
+        g_rules.cfg = NULL;                    /* no crash note is written or taken away from here on */
+        g_rules.noted = 0;
+        event("no longer in the listing of /setting: it stops, writing nothing more there");
+    }
+    return r;
+}
+
+/* Every twentieth nap: every 2 s in the main loop, 4 s while it waits for the camera, 10 s while the camera application is away. */
+static void look_for_self(void) {
+    static unsigned naps = 0;
+    if (g_gone || (!g_from_boot && !g_ram_test) || naps++ % OG_LIST_EVERY) return;
+    (void)look_once();
+}
+
+/* Right before anything is written to /setting, a look then and there: the looks every 2 s leave seconds in between, and waking
+ * from a memory image the program may be anywhere, even before its first look (review of 20-dic, H2). 0: it has gone, write
+ * nothing. When the listing cannot be read, it writes, as it did before these looks. */
+static int still_here(void) {
+    if (g_gone) return 0;
+    if (!g_from_boot) return 1;                /* a RAM test writes only to the RAM disk */
+    for (;;) {
+        int r = look_once();
+        if (g_gone) return 0;
+        if (r != 0 || !g_seen) return 1;
+        usleep(OG_LOOK_AGAIN_US);
+    }
+}
+
+/* Every loop that waits sleeps here: a look, then the nap. */
+__attribute__((noinline)) static void nap(useconds_t us) {
+    look_for_self();
+    usleep(us);
+}
+
+static void planes_event(const char *when, const struct og_io *io) {
+    struct og_planes p;
+    int rc = og_engine_planes(io, &p);
+    event("planes %s: rc=%d in_use: factory=%u large=%u other=%u | idle: factory=%u large=%u | raw_in_use=%d",
+          when, rc, p.live_stock, p.live_big, p.live_other, p.idle_stock, p.idle_big, p.raw_live);
+}
+
+/* Let go of everything the parent handed down. In a RAM test the parent is the camera application itself (the USB helper
+ * is loaded inside it): without this the program would keep the application's open devices, USB included, for as long as
+ * it lives, and run at that thread's priority. On 2026-12-18 the camera restarted when the cable was plugged in again
+ * with such a copy running. Started from startBTCore.sh there is little to let go of; the two starts are now alike. */
+static char g_handed[1500];
+static int  g_handed_n = 0, g_handed_sched = 0, g_handed_nice = 0;
+static void leave_parent(void) {
+    size_t used = 0;
+    for (int fd = 3; fd < 1024; fd++) {
+        char p[40], to[100];
+        snprintf(p, sizeof(p), "/proc/self/fd/%d", fd);
+        ssize_t n = readlink(p, to, sizeof(to) - 1);
+        if (close(fd) != 0) continue;
+        g_handed_n++;
+        to[n > 0 ? n : 0] = '\0';
+        int w = snprintf(g_handed + used, sizeof(g_handed) - used, " %d=%s", fd, to);
+        if (w > 0 && used + (size_t)w < sizeof(g_handed)) used += (size_t)w;
+        else g_handed[used] = '\0';
+    }
+    g_handed_sched = sched_getscheduler(0);
+    if (g_handed_sched != SCHED_OTHER) {
+        struct sched_param sp;
+        memset(&sp, 0, sizeof(sp));
+        (void)sched_setscheduler(0, SCHED_OTHER, &sp);
+    }
+    g_handed_nice = getpriority(PRIO_PROCESS, 0);
+    if (g_handed_nice != 0) (void)setpriority(PRIO_PROCESS, 0, 0);
+    (void)chdir("/");
+}
+
+static void write_status_file(const struct og_im *im, uint32_t sysmode, int key_down, const char *note) {
+    char tmp[128];
+    snprintf(tmp, sizeof(tmp), "%s.tmp", OG_STATUS_PATH);
+    FILE *fp = fopen(tmp, "w");
+    if (!fp) return;
+    fprintf(fp,
+        "body=%s picture=%s rate=%s ram_test=%d pid=%d im_pid=%d\n"
+        "open_gate=%d clean_pending=%d raw_pending=%d inert=%d last_rc=%d on=%u off=%u failed=%u\n"
+        "sysmode=%u key=0x%x key_count=%d key_down=%d\n"
+        "shared_parts=%s\n"
+        "note=%s\n",
+        OG_BODY_NAME, OG_PICTURE, OG_RATE_TEXT, g_ram_test, (int)getpid(), im->pid,
+        g_rules.on, g_rules.clean_pending, g_rules.raw_pending, g_rules.inert, g_last_rc,
+        g_on_count, g_off_count, g_fail_count,
+        sysmode, OG_KEY_TOGGLE, im->key_count, key_down,
+        !g_rules.on ? "factory" : og_engine_is_aside() ? "aside" : "open gate",
+        note ? note : "");
+    fclose(fp);
+    (void)rename(tmp, OG_STATUS_PATH);
+}
+
+/* Start-up trace. A RAM test keeps it on the RAM disk: it must not write to the camera's flash. */
+static const char *boot_path(void) { return g_ram_test ? OG_BOOT_PATH_RAM : OG_BOOT_PATH; }
+static void boot_mark(const char *stage) {
+    if (!still_here()) return;
+    int fd = open(boot_path(), O_WRONLY | O_CREAT | O_APPEND, 0644);
+    if (fd < 0) return;
+    (void)!write(fd, stage, strlen(stage));
+    (void)!write(fd, "\n", 1);
+    close(fd);
+}
+static void boot_mark_reset(void) {
+    if (!still_here()) return;
+    int fd = open(boot_path(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd >= 0) close(fd);
+}
+
+/*@RAM@*/
+/* ------------------------------------------------------------------ read-only checks started by the USB tools */
+
+static const char *const STEP_TEXT[OG_STEPS] = {
+    "raw buffer", "output planes", "sensor side", "output size", "encoder and MP4", "rear screen", "hot pixel code", "hot pixel switch" };
+
+struct opened { struct og_libs libs; struct og_im im; struct og_ctx ctx; struct og_io io; };
+
+static int open_all(FILE *fp, struct opened *o) {
+    memset(o, 0, sizeof(*o));
+    o->ctx.fd_mem_sync = o->ctx.fd_mem = o->ctx.fd_im_mem = -1;
+    int rc = load_sony_libs(&o->libs);
+    fprintf(fp, "libraries: rc=%d\n", rc);
+    if (rc != OG_OK) return rc;
+    o->im.pid = find_im_pid();
+    fprintf(fp, "camera application: pid=%d\n", o->im.pid);
+    if (o->im.pid <= 0) return OG_ERR_NO_IM;
+    rc = find_im_maps(&o->im);
+    fprintf(fp, "its libraries: rc=%d\n", rc);
+    if (rc != OG_OK) return rc;
+    rc = ctx_open(&o->ctx, &o->libs, &o->im);
+    fprintf(fp, "coprocessor memory: rc=%d\n", rc);
+    o->io = io_of(&o->ctx);
+    return rc;
+}
+
+/* Reads and reports everything. 1 if the camera is as this program expects it, in either state. */
+static int report_all(FILE *fp, struct opened *o) {
+    uint32_t sysmode = 0xffffffffu;
+    int sm_ok = im_read_u32(o->ctx.fd_im_mem, o->im.appfw_base + OG_APPFW_SYSMODE_OFF, &sysmode) == 0;
+    int key_n = find_key_addrs(o->ctx.fd_im_mem, &o->im);
+    fprintf(fp, "mode value: readable=%d value=%u (3 = movie)\ntoggle button 0x%x: found=%d\n",
+            sm_ok, sysmode, OG_KEY_TOGGLE, key_n);
+
+    struct og_check c;
+    int rc = og_engine_check(&o->io, &c);
+    fprintf(fp, "guards: ok=%u bad=%u first_bad=0x%08x\n", c.guards_ok, c.guards_bad, c.first_bad_guard);
+    int stock = 0, applied = 0, foreign = 0;
+    for (int i = 0; i < OG_STEPS; i++) {
+        fprintf(fp, "  %-16s factory=%u applied=%u unknown=%u unread=%u\n", STEP_TEXT[i],
+                c.stock[i], c.applied[i], c.foreign[i], c.unread[i]);
+        foreign += (int)(c.foreign[i] + c.unread[i]);
+        if (i == OG_STEP_KEPT) continue;                   /* may be there in the factory state too: nothing reaches it */
+        stock += (int)c.stock[i]; applied += (int)c.applied[i];
+    }
+    fprintf(fp, "stored record " OG_RECORD_TEXT ": rc=%d at 0x%08x state=%d\n", c.record_rc, c.record_addr, c.record_state);
+    fprintf(fp, "planes: rc=%d in_use: factory=%u large=%u other=%u | idle: factory=%u large=%u | raw_in_use=%d\n",
+            c.planes_rc, c.planes.live_stock, c.planes.live_big, c.planes.live_other,
+            c.planes.idle_stock, c.planes.idle_big, c.planes.raw_live);
+    if (c.record_rc == OG_OK) { if (c.record_state) applied++; else stock++; }
+    fprintf(fp, "STATE=%s\n", (rc != OG_OK || foreign) ? "UNKNOWN" : !applied ? "FACTORY" : !stock ? "OPEN_GATE" : "MIXED");
+    return rc == OG_OK && foreign == 0 && sm_ok && key_n > 0;
+}
+
+static int run_self_check(void) {
+    FILE *fp = fopen(OG_SELFCHECK_PATH, "w");
+    if (!fp) return 10;
+    fprintf(fp, "%s %s rate=%s self-check, euid=%u\n", OG_BODY_NAME, OG_PICTURE, OG_RATE_TEXT, (unsigned)geteuid());
+    static struct opened o;
+    int pass = 0;
+    if (open_all(fp, &o) == OG_OK) {
+        pass = report_all(fp, &o);
+        static const uint32_t leds[4] = OG_TALLY_LEDS;
+        int led_rc = indctr_set_led(&o.libs, leds[0], 1);
+        usleep(120000);
+        (void)indctr_set_led(&o.libs, leds[0], 0);
+        fprintf(fp, "tally lamp: rc=%d\n", led_rc);
+        pass = pass && led_rc == 0;
+    }
+    ctx_close(&o.ctx);
+    fprintf(fp, "SELF_CHECK_PASS=%d\nSELF_CHECK_DONE\n", pass);
+    fclose(fp);
+    return pass ? 0 : 15;
+}
+
+#ifndef OG_LEAN
+static int run_compat_check(void) {
+    FILE *fp = fopen(OG_COMPAT_PATH, "w");
+    if (!fp) return 10;
+    fprintf(fp, "== %s %s rate=%s compatibility check (reads only) ==\neuid=%u\n",
+            OG_BODY_NAME, OG_PICTURE, OG_RATE_TEXT, (unsigned)geteuid());
+    static struct opened o;
+    int ok = (open_all(fp, &o) == OG_OK) && report_all(fp, &o);
+    ctx_close(&o.ctx);
+    fprintf(fp, "COMPAT=%s\nCOMPAT_CHECK_DONE\n", ok ? "YES" : "NO");
+    fclose(fp);
+    return ok ? 0 : 20;
+}
+
+static int run_probe(void) {
+    FILE *fp = fopen(OG_PROBE_PATH, "w");
+    if (!fp) return 20;
+    fprintf(fp, "%s button check (reads only), euid=%u\n", OG_BODY_NAME, (unsigned)geteuid());
+    static struct opened o;
+    if (open_all(fp, &o) != OG_OK) {
+        ctx_close(&o.ctx);
+        fprintf(fp, "PROBE_DONE\n");
+        fclose(fp);
+        return 24;
+    }
+    struct og_im im = o.im;
+    struct og_ctx ctx = o.ctx;
+    (void)report_all(fp, &o);
+/*@PROBE@*/
+    ctx_close(&ctx);
+    fprintf(fp, "PROBE_DONE\n");
+    fclose(fp);
+    return 0;
+}
+
+/* Sony's two lists of hot pixels (from the factory, and from Pixel Mapping) and the code that uses them, copied out so that
+ * the PC can check on which rows of the 4224 picture they fall. Reads only. */
+#define DEFECT_TABLE       0x20f0u
+#define DEFECT_POOL_MAX    0x60000u
+#define DEFECT_POOL_HI     0x10000000u   /* 256 MB, as ArcaneLantern's reader; the factory list of the first camera read is at 0x0947b100 */
+static int copy_out(FILE *fp, FILE *raw, struct og_ctx *ctx, const char *name, uint32_t at, uint32_t len) {
+    static uint8_t b[4096];
+    for (uint32_t done = 0; done < len; done += sizeof(b)) {
+        uint32_t n = len - done < sizeof(b) ? len - done : (uint32_t)sizeof(b);
+        if (cp_read(ctx, at + done, b, n) != OG_OK || fwrite(b, 1, n, raw) != n) {
+            fprintf(fp, "!! %s: not read at 0x%08x\n", name, at + done);
+            return 0;
+        }
+    }
+    fprintf(fp, "part %s at=0x%08x bytes=%u\n", name, at, len);
+    return 1;
+}
+static int run_defects(void) {
+    FILE *fp = fopen(OG_DEFECTS_PATH, "w"), *raw = fopen(OG_DEFECTS_RAW, "w");
+    if (!fp || !raw) return 30;
+    static struct opened o;
+    int ok = open_all(fp, &o) == OG_OK;
+    if (ok) {
+        static const struct { const char *name; uint32_t at, len; } fixed[] = {
+            { "loader", 0x8c0000u, 0x6000u }, { "writer", 0x778000u, 0x1000u }, { "lookup", 0x360000u, 0x1000u },
+            { "sizes", 0xd33000u, 0x100u }, { "tail", 0xc0ff00u, 0x100u }, { "state", 0x17b4000u, 0x1100u } };
+        static const struct { const char *name, *pool; uint32_t at; } list[] = {
+            { "factory", "factory_pool", 0x17b5100u }, { "user", "user_pool", 0x17b71f0u } };
+        for (size_t i = 0; i < sizeof(fixed) / sizeof(fixed[0]); i++)
+            ok &= copy_out(fp, raw, &o.ctx, fixed[i].name, fixed[i].at, fixed[i].len);
+        for (int i = 0; i < 2; i++) {
+            uint32_t head[6], span[2], end = 0;
+            ok &= copy_out(fp, raw, &o.ctx, list[i].name, list[i].at, DEFECT_TABLE);
+            if (cp_read(&o.ctx, list[i].at, (uint8_t *)head, sizeof(head)) != OG_OK) { ok = 0; continue; }
+            for (uint32_t k = 0; k < head[4] && k < 300u; k++)
+                if (cp_read(&o.ctx, list[i].at + 0x978u + 8u * k, (uint8_t *)span, sizeof(span)) == OG_OK &&
+                    span[0] < DEFECT_POOL_MAX && span[1] < DEFECT_POOL_MAX && span[0] + span[1] > end) end = span[0] + span[1];
+            fprintf(fp, "%s: pool=0x%08x entries=%u,%u pool_bytes=%u\n", list[i].name, head[2], head[4], head[5], end);
+            if (end > DEFECT_POOL_MAX) { end = DEFECT_POOL_MAX; ok = 0; }
+            if (end && head[2] >= 0x100000u && head[2] < DEFECT_POOL_HI - DEFECT_POOL_MAX && !(head[2] & 3u))
+                ok &= copy_out(fp, raw, &o.ctx, list[i].pool, head[2], (end + 3u) & ~3u);
+        }
+    }
+    ctx_close(&o.ctx);
+    fclose(raw);
+    fprintf(fp, "DEFECTS=%s\nDEFECTS_READ_DONE\n", ok ? "YES" : "NO");
+    fclose(fp);
+    return ok ? 0 : 31;
+}
+#endif /* !OG_LEAN */
+
+
+
+
+/* The half press of the shutter button, by itself, on going from photo to movie with open gate on (the owner's idea; the author's notes,
+ * section 1): it is what puts the washed preview right. The same message as the tool of its own below sends, which did it six times out
+ * of six on the owner's camera on 21-Dec-2026, at 59.94p. Sony's module input.ko tells the application of every button with these five
+ * words: button, 0, value (1 down, 0 up), option, 1. Nothing else is written: neither the application's memory nor the coprocessor's.
+ * Not if a button moved while it waits, or if this one or the recording one is down: whoever is using the camera goes first.
+ * What went down always comes up, whatever happens meanwhile: with the button held, on leaving movie mode, and when this program has
+ * to stop. The main loop waits here for less than three seconds; in movie mode it has nothing else to do.
+ * On 22-Dec-2026, at 23.98p, the first way to movie after going on did not put the preview right, although the application took the press
+ * (0.5 s after the change); the seven after it did, with 0.5, 1 and 2 s. On 21-Dec the first way of all waited 2 s, and it did. So the
+ * first one after open gate goes on waits longer, until a press has been given. The log says what happened each time.
+ * Two presses since 22-Dec-2026: on going to S&Q the camera shows its slow or quick motion dial in place of the preview, and the first
+ * press only closes it (seen by the owner); the second comes when the preview is there. Movie and S&Q are the same mode here, so movie
+ * gets both too, and the second one is one more chance for the first way after going on. If any button moves in between, it is not given.
+ * The application needs some 25 ms to have a press in its table, so the wait for the second starts when it has the first one up: on the
+ * first try in the camera the program took its own press for the owner's, and gave no second one. */
+#define OG_AH_QUEUE 0x807a0020u
+#define OG_AH_FROM  0x00410025u         /* the module's own number */
+#define OG_AH_KEY   0x1f1u
+#define OG_AH_REC   0x1f0u
+#define OG_AH_TOUCH 0x6000001u
+#define OG_AH_LOOK  20                  /* ms */
+#define OG_AH_HOLD  300                 /* ms until it comes up. the owner's lasted 160 to 360 */
+#define OG_AH_MAX   96                  /* the camera's table has 47 of them */
+#define OG_AH_FIRST 600                 /* ms until it goes down, the first time after open gate goes on. The owner tries 600; if it is still too soon, 2000 */
+#define OG_AH_AFTER 500                 /* the times after that one */
+#define OG_AH_AGAIN 1200                /* from when the first one came up until the second goes down: some 2.1 s after the change in all */
+/* What the dial is at, read on the owner's camera on 22-Dec-2026: S&Q is 3, although the mode of the application is the same as in movie mode. */
+#define OG_DIAL_KEY    0x71c9u
+#define OG_DIAL_PHOTO  1u
+#define OG_DIAL_MOVIE  2u
+#define OG_DIAL_SQ     3u
+struct buttons { int n; uint32_t key[OG_AH_MAX], state[OG_AH_MAX], dial; };
+static int auto_half_send(struct og_libs *libs, uint32_t value) {
+    void *msg = NULL;
+    if (libs->osal_valloc(OG_AH_QUEUE, &msg, 20u, 1u) != 0 || !msg) return -1;
+    (void)libs->osal_set_src(msg, OG_AH_FROM);
+    const uint32_t m[5] = { OG_AH_KEY, 0u, value, 0u, 1u };
+    memcpy(msg, m, sizeof(m));
+    if (libs->osal_snd_msg(OG_AH_QUEUE, msg) == 0) return 0;
+    (void)libs->osal_free_msg(OG_AH_QUEUE, msg);
+    return -2;
+}
+/* All the buttons and the touch screen, by the same steps as the search for the button. 0 = the table could not be read, it is being
+ * made again. */
+static int buttons_read(int fd, const struct og_im *im, struct buttons *k) {
+    uint64_t infra = 0, node = 0;
+    k->n = 0;
+    k->dial = 0;
+    if (im_read_u64(fd, im->libobj_base + OG_LIBOBJ_INFRA_PTR_OFF, &infra) != 0 || infra < 0x10000ULL) return 0;
+    if (im_read_u64(fd, infra + 0xf0ULL, &node) != 0) return 0;
+    for (int hop = 0; hop < 64 && node >= 0x10000ULL; hop++) {
+        uint64_t next = 0, arr = 0;
+        uint32_t cnt = 0;
+        uint8_t b[32 * 0x50];
+        if (im_read_u64(fd, node, &next) != 0 || im_read_u32(fd, node + 0x40ULL, &cnt) != 0 || im_read_u64(fd, node + 0x48ULL, &arr) != 0) return 0;
+        if (cnt > 4096u || arr < 0x10000ULL) cnt = 0;
+        for (uint32_t i = 0; i < cnt; i += 32u) {
+            const uint32_t take = cnt - i < 32u ? cnt - i : 32u;
+            if (pread(fd, b, take * 0x50u, (off_t)(arr + i * 0x50ULL)) != (ssize_t)(take * 0x50u)) return 0;
+            for (uint32_t j = 0; j < take; j++) {
+                const uint32_t key = load_le32(b + j * 0x50u + 4u);
+                if (key == OG_DIAL_KEY && !k->dial) k->dial = load_le32(b + j * 0x50u + 0x14u);
+                if ((key >= 0x200u && key != OG_AH_TOUCH) || k->n >= OG_AH_MAX) continue;
+                k->key[k->n] = key;
+                k->state[k->n++] = load_le32(b + j * 0x50u + 0x14u);
+            }
+        }
+        node = next;
+    }
+    return k->n > 0;
+}
+/* The button that is in the way: one that moved between two looks, or this one or the recording one down now. 0 = none. Three of them
+ * read 1 all the time, so what tells is the change. */
+static uint32_t button_first(const struct buttons *was, const struct buttons *now) {
+    const int same = was->n == now->n && memcmp(was->key, now->key, (size_t)now->n * 4u) == 0;
+    for (int i = 0; i < now->n; i++) {
+        const uint32_t k = now->key[i], s = now->state[i];
+        if ((k == OG_AH_KEY || k == OG_AH_REC) && (s == 1u || s == 2u)) return k;
+        if (same && s != was->state[i]) return k;
+    }
+    return 0;
+}
+static int button_down(const struct buttons *k, uint32_t key) {
+    for (int i = 0; i < k->n; i++)
+        if (k->key[i] == key && (k->state[i] == 1u || k->state[i] == 2u)) return 1;
+    return 0;
+}
+static int still_movie(int fd, const struct og_im *im) {
+    uint32_t m = 0;
+    return im_read_u32(fd, im->appfw_base + OG_APPFW_SYSMODE_OFF, &m) == 0 && m == OG_MODE_MOVIE;
+}
+/* The sensor's mode, five times a second in movie mode with open gate on, and what follows from it (the author's notes, stage 3).
+ *
+ * Open gate changes the sensor in two of its modes only, 0x820 (29.97p, 59.94p and S&Q at 60) and 0x8c0 (23.98p). The size of the picture, the
+ * encoder side and the screen are shared by every rate: in 4K at 119.88p the sensor gives 2160 rows and the rest asks for 2816, and on
+ * 22-Dec-2026 the owner's camera started again at a recording there. The coprocessor asks for the size and the screen's fit while it changes
+ * mode, before this program can see it: a first version that set those two aside from here came too late, and the camera started again
+ * just the same. So those two are answered in the coprocessor, by the mode (src/og_by_mode.s), and what is set aside from here is the encoder
+ * side, which is asked for when a recording starts, and the focus frames. When the sensor comes back to one of the two modes, they are put
+ * there again. In 4K at 119.88p the camera waits in 0x7e2 and records in 0x7e0, so this is always done before the recording. In photo mode
+ * they go back as well.
+ *
+ * It also says when the half press is due: on coming from photo mode, and on coming back to 23.98p from S&Q or from one of those other modes
+ * if no button or finger moved just before. The switch between movie and S&Q moves none of them (21 ways out of 21 between photo and movie),
+ * and choosing a rate in the menu always does. The owner does not want it on going to S&Q: there he gives one himself, to leave the menu. */
+#define OG_SENSOR_AT    0x017f2224u     /* the sensor's mode now, high byte first (the author's notes) */
+#define OG_SENSOR_EVERY 2u              /* ticks between two looks: 0.2 s. The watch read 640 bytes twice a second for minutes, recordings included */
+#define OG_SENSOR_LINES 100
+#define OG_QUIET        1500            /* ms without a button or a finger */
+#define OG_SOON         100             /* ms between seeing the sensor in its mode and the half press, at least */
+#define OG_BACK_AFTER   250             /* ms from seeing the sensor back until the half press goes down. Another one comes 1.2 s later in any case */
+#define OG_NO_SENSOR    1500            /* ms in movie mode without a known mode of the sensor: the half press goes as if there were no look */
+#define OG_TELL_AFTER   500             /* ms that a change has to last to be said: choosing the capture rate of S&Q goes through 0x7e2 for a moment */
+#define OG_ASIDE_TRIES  3
+#define OG_BY_PHOTO     (-2)            /* what follow_sensor() gives back when the camera has to go by way of photo mode */
+#define OG_PASS_AFTER   600             /* ms since the sensor's last change */
+#define OG_LEVER        3000            /* ms: the sensor goes to the new mode within this from the dial's turn */
+#define OG_PASS_QUIET   800             /* ms without a button or a finger: the menu is not being used */
+#define OG_ASIDE_WAIT   3               /* looks, 0.6 s: with the menu open the sensor may go through 0x7e2 for less than a second on the way to 0x820 (22-Dec) */
+enum { KIND_NONE, KIND_OURS, KIND_OTHER };
+static int sensor_mode(struct og_libs *libs, struct og_im *im) {
+    struct og_ctx ctx;
+    uint8_t b[4];
+    const int ok = ctx_open(&ctx, libs, im) == OG_OK && cp_read(&ctx, OG_SENSOR_AT, b, sizeof(b)) == OG_OK;
+    ctx_close(&ctx);
+    return ok ? b[0] << 8 | b[1] : -1;
+}
+static int sensor_kind(int mode) {
+    const int m = mode & ~0x2000;                      /* with that bit it is the same one, with active stabilisation */
+    return m == 0x820 || m == 0x8c0 ? KIND_OURS : mode >= 0 && m >= 0x500 && m < 0x1000 ? KIND_OTHER : KIND_NONE;     /* photo mode: 0x5020 */
+}
+static uint32_t  g_half_given = ~0u;                   /* the going on that has already had its half press */
+static long long g_tell;                               /* since when there is a change to say. 0: none */
+static int       g_aside_fails;
+static int       g_way;                                /* the camera has to go by way of photo mode, when it is quiet */
+static int set_aside(struct og_libs *libs, struct og_im *im, int on, uint32_t mode) {
+    struct og_ctx ctx;
+    struct og_report r;
+    const long long t0 = now_ms();
+    memset(&r, 0, sizeof(r));
+    int rc = ctx_open(&ctx, libs, im);
+    if (rc == OG_OK) {
+        struct og_io io = io_of(&ctx);
+        io.in_movie = mem_mode_left;
+        g_change_mode = mode;
+        rc = og_engine_aside(&io, on, &r);
+    }
+    ctx_close(&ctx);
+    event("shared parts %s: rc=%d cause=%d step=%d addr=0x%08x written=%u restored=%u lost=%u in %lld ms", on ? "OPEN GATE" : "FACTORY",
+          rc, r.cause, r.fail_step, r.fail_addr, r.written, r.restored, r.lost, now_ms() - t0);
+    if (rc != OG_OK) { g_aside_fails++; g_last_rc = rc; g_fail_count++; }
+    else { g_aside_fails = 0; g_tell = now_ms(); }
+    return rc;
+}
+/* Five times a second while a half press or a text waits: did the sensor go to another mode? */
+static int sensor_moved(struct og_libs *libs, struct og_im *im, int from) {
+    const int mode = sensor_mode(libs, im);
+    return from >= 0 && mode >= 0 && mode != from;
+}
+/* Asked every 0.04 s while a text is on the screen: does it have to go? In movie mode also when the sensor goes to another mode, because
+ * nothing else is looked at meanwhile. */
+static struct og_libs *g_text_libs;
+static struct og_im   *g_text_im;
+static int             g_text_sensor;
+static int text_is_late(uint32_t mode) {
+    static unsigned n;
+    return mode != g_text_mode || (mode == OG_MODE_MOVIE && ++n % 5u == 0u && sensor_moved(g_text_libs, g_text_im, g_text_sensor));
+}
+static void text_in_movie(struct og_libs *libs, struct og_im *im, int fd, const char *text, uint16_t color, int ms) {
+    g_text_libs = libs;
+    g_text_im = im;
+    g_text_sensor = sensor_mode(libs, im);
+    g_text_mode = OG_MODE_MOVIE;
+    show_osd_pill(im, fd, text, color, ms);
+    g_text_mode = OG_MODE_PHOTO;
+}
+/* Every turn of the main loop in movie mode with open gate on. `fresh`: movie mode began since the last one, and `photo`: from photo mode.
+ * What it gives back is how many ms from now the half press is due, -1: none, or OG_BY_PHOTO. */
+static int follow_sensor(struct og_libs *libs, struct og_im *im, int fd, int fresh, int photo) {
+    static struct buttons was, now;
+    static long long began, moved, looked, changed, turned;
+    static uint32_t key, dial;
+    static unsigned turns;
+    static int last, due, lines, want, wait;           /* want: 0 aside, 1 open gate, -1 nothing. wait: looks until it is done */
+    if (fresh) { began = moved = looked = changed = now_ms(); dial = 0; turned = 0; last = 0; due = photo; turns = 0; key = 0; was.n = 0; g_aside_fails = 0; want = -1; g_way = 0; }
+    if (buttons_read(fd, im, &now)) {
+        const uint32_t k = button_first(&was, &now);
+        if (k) { key = k; moved = now_ms(); }
+        if (now.dial && now.dial != dial) { if (dial) turned = now_ms(); dial = now.dial; }
+        memcpy(&was, &now, sizeof(was));
+    }
+    const int look = ++turns % OG_SENSOR_EVERY == 0u;
+    int mode = last, before = last, from_photo = 0;
+    long long since = looked, t = now_ms();            /* since: the look before this one, in which the sensor was still in the old mode */
+    if (look) {
+        looked = t;
+        mode = sensor_mode(libs, im);
+        t = now_ms();
+        if (sensor_kind(mode) == KIND_NONE) {          /* it has not left photo mode's yet, or it could not be read */
+            if (!due || t - began < OG_NO_SENSOR) return -1;
+            due = 0;
+            event("sensor 0x%x: not known after %lld ms", (unsigned)mode, t - began);
+            return 0;
+        }
+    }
+    const long long quiet = t - moved;
+    const int ours = sensor_kind(mode) == KIND_OURS, rec = button_down(&now, OG_AH_REC) || (key == OG_AH_REC && moved >= since);
+    if (mode != before) {
+        last = mode;
+        changed = t;
+        from_photo = due;
+        due = 0;
+        if (before && sensor_kind(before) != sensor_kind(mode)) {
+            /* Turned to S&Q, the camera sets the picture up by itself: at 60, right after movie mode at 119.88p, the file came out whole and with
+             * its colours without going by way of photo mode (C6862, 22-Dec-2026). Only that case is known. */
+            g_way = !(ours && dial == OG_DIAL_SQ && turned && t - turned < OG_LEVER);
+            if (!g_way) event("by way of photo mode: no need, the dial was turned to S&Q");
+        }
+        want = ours == !og_engine_is_aside() ? -1 : ours;
+        wait = ours || from_photo || quiet >= OG_QUIET ? 1 : OG_ASIDE_WAIT;
+        if (lines < OG_SENSOR_LINES && ++lines)
+            event("sensor 0x%x, was 0x%x, read in %lld ms; last button 0x%03x, %lld ms before", (unsigned)mode, (unsigned)before, t - looked, key, quiet);
+        if (want == 1 && rec) {                        /* the encoder is being opened with the factory's places: they stay */
+            event("shared parts: not touched, the recording button came first");
+            want = -1;
+        }
+    }
+    /* On the way to 16:9 the recording button is no reason to stay out of it: as they are, the camera would stop. */
+    if (want >= 0 && ((want == 0 && rec) || (look && --wait <= 0))) {
+        const int on = want;
+        want = -1;
+        if (set_aside(libs, im, on, OG_MODE_MOVIE) != OG_OK) {
+            if (g_aside_fails < OG_ASIDE_TRIES) { want = on; wait = 1; }      /* again in 0.2 s */
+            else if (!on) {
+                tally_blink(libs, 5, 80, 80);
+                text_in_movie(libs, im, fd, OG_TEXT_STOP, 0xf9e0u, 2500);
+            }
+        }
+    }
+    if (g_way && (rec || (key == OG_AH_REC && moved >= changed))) {      /* photo mode would cut that recording */
+        g_way = 0;
+        event("by way of photo mode: no, the recording button came first");
+    }
+    if (g_way && want < 0 && ours == !og_engine_is_aside() && t - changed >= OG_PASS_AFTER && t - moved >= OG_PASS_QUIET) {
+        g_way = 0;
+        return OG_BY_PHOTO;
+    }
+    if (mode == before || !ours || g_way || og_engine_is_aside()) return -1;
+    if (from_photo && key) { event("half press: none, button 0x%03x came first", key); return -1; }
+    const int first = g_on_count != g_half_given ? OG_AH_FIRST : OG_AH_AFTER;
+    if (from_photo) return t - began + OG_SOON > first ? OG_SOON : (int)(first - (t - began));
+    return (mode & ~0x2000) == 0x8c0 && before != 0 && (before & ~0x2000) != 0x8c0 && quiet >= OG_QUIET ? OG_BACK_AFTER : -1;
+}
+/* On the screen and with the lamp, like the button's own: one long blink for 16:9, two short ones for open gate. Not before the camera has gone by
+ * way of photo mode, if it has to: it says that everything is ready to record. */
+static void tell_aside(struct og_libs *libs, struct og_im *im, int fd, uint32_t mode) {
+    if (!g_tell || (g_way && mode == OG_MODE_MOVIE) || now_ms() - g_tell < OG_TELL_AFTER) return;
+    g_tell = 0;
+    if (mode != OG_MODE_MOVIE) return;                 /* in photo mode open gate is simply on, as the button left it */
+    const int aside = og_engine_is_aside();
+    tally_blink(libs, aside ? 1 : 2, aside ? 450 : 120, 120);
+    text_in_movie(libs, im, fd, aside ? "NORMAL 16:9" : OG_ON_SCREEN, aside ? 0x49ffu : 0x3f6fu, 1100);
+}
+/* By way of photo mode, by itself (the author's notes, "Pasar por foto"). When the rate changes in movie mode between one of open gate's and
+ * one of the others, the camera does not set all of the picture up again. On 22-Dec-2026 the owner saw it on their camera: the preview keeps the
+ * shape of the rate before, and a recording at 23.98p after one visit to 119.88p gave a file without one frame, and the camera had to be left without
+ * battery. Going to photo mode and back, by hand, puts both right. So this turns the dial by message: the camera tells the application of the
+ * dial with the same five words as of a button (0x71c9, 0, 1 photo, 2 movie or 3 S&Q, 0x104, 1), and the application changes mode some 50 to 160 ms after
+ * (16 turns seen on 21-Dec). The words are the ones that the application has of the dial's last turn, and only the third one is changed.
+ *
+ * Whatever happens, the dial is told where it is before this ends, or the camera would stay in photo mode with the dial at movie; but not if the owner
+ * turned it to photo mode meanwhile (then the entry says photo twice in a row), nor while the camera goes off. If the application does not follow, it
+ * is not tried again until the program starts again, and the screen asks for it. The main loop waits here for some 3 seconds, and never sees
+ * photo mode: what open gate shares stays as the new rate needs it. */
+#define OG_PASS_GO     1500             /* ms for the application to go to photo mode */
+#define OG_PASS_SENSOR 2000             /* ms in photo mode for the sensor to leave the rate's mode */
+#define OG_PASS_STAY   1500             /* ms more. By hand it was 2.4 s or longer in all */
+#define OG_PASS_BACK   2500             /* ms for the application to go back to movie mode, three times */
+static int g_no_way;                                   /* the application did not follow */
+static int g_anew;                                     /* the camera has just been in photo mode, and the main loop did not see it */
+/* The dial's entry: the state now, the one before, and the words of its last message. 0 = not there, or not as it is known. */
+static int dial_read(int fd, const struct og_im *im, uint32_t *now, uint32_t *before, uint32_t m[5]) {
+    uint64_t infra = 0, node = 0;
+    if (im_read_u64(fd, im->libobj_base + OG_LIBOBJ_INFRA_PTR_OFF, &infra) != 0 || infra < 0x10000ULL) return 0;
+    if (im_read_u64(fd, infra + 0xf0ULL, &node) != 0) return 0;
+    for (int hop = 0; hop < 64 && node >= 0x10000ULL; hop++) {
+        uint64_t next = 0, arr = 0;
+        uint32_t cnt = 0;
+        uint8_t b[32 * 0x50];
+        if (im_read_u64(fd, node, &next) != 0 || im_read_u32(fd, node + 0x40ULL, &cnt) != 0 || im_read_u64(fd, node + 0x48ULL, &arr) != 0) return 0;
+        if (cnt > 4096u || arr < 0x10000ULL) cnt = 0;
+        for (uint32_t i = 0; i < cnt; i += 32u) {
+            const uint32_t take = cnt - i < 32u ? cnt - i : 32u;
+            if (pread(fd, b, take * 0x50u, (off_t)(arr + i * 0x50ULL)) != (ssize_t)(take * 0x50u)) return 0;
+            for (uint32_t j = 0; j < take; j++) {
+                const uint8_t *e = b + j * 0x50u;
+                if (load_le32(e + 4u) != OG_DIAL_KEY) continue;
+                *now = load_le32(e + 0x14u);
+                *before = load_le32(e + 0x18u);
+                for (int k = 0; k < 5; k++) m[k] = load_le32(e + 0x30u + 4u * (uint32_t)k);
+                return m[0] == OG_DIAL_KEY && m[1] == 0u && m[2] == *now && m[4] == 1u;
+            }
+        }
+        node = next;
+    }
+    return 0;
+}
+static int dial_send(struct og_libs *libs, const uint32_t words[5], uint32_t value) {
+    void *msg = NULL;
+    if (libs->osal_valloc(OG_AH_QUEUE, &msg, 20u, 1u) != 0 || !msg) return -1;
+    (void)libs->osal_set_src(msg, OG_AH_FROM);
+    const uint32_t m[5] = { words[0], words[1], value, words[3], words[4] };
+    memcpy(msg, m, sizeof(m));
+    if (libs->osal_snd_msg(OG_AH_QUEUE, msg) == 0) return 0;
+    (void)libs->osal_free_msg(OG_AH_QUEUE, msg);
+    return -2;
+}
+static uint32_t mode_now(int fd, const struct og_im *im) {
+    uint32_t m = 0xffffffffu;
+    return im_read_u32(fd, im->appfw_base + OG_APPFW_SYSMODE_OFF, &m) == 0 ? m : 0xffffffffu;
+}
+/* How many ms until the camera is in that mode, or -1. */
+static long long wait_mode(int fd, const struct og_im *im, uint32_t mode, int ms) {
+    const long long t0 = now_ms();
+    for (;;) {
+        if (mode_now(fd, im) == mode) return now_ms() - t0;
+        if (now_ms() - t0 >= ms) return -1;
+        nap(OG_AH_LOOK * 1000);
+    }
+}
+/* 1: the camera has been in photo mode and is in movie mode again. */
+static int by_photo(struct og_libs *libs, struct og_im *im, int fd) {
+    static unsigned ways;
+    uint32_t m[5] = { 0 }, now = 0, before = 0, home;  /* home: where the dial is, movie or S&Q */
+    int ask = g_no_way;                                /* the screen asks for it */
+    ways++;
+    if (!ask && (!dial_read(fd, im, &now, &before, m) || (now != OG_DIAL_MOVIE && now != OG_DIAL_SQ))) {
+        event("by way of photo mode %u: no, the dial reads %u: %x %x %x %x %x", ways, now, m[0], m[1], m[2], m[3], m[4]);
+        if (now == OG_DIAL_PHOTO) return 0;            /* the owner is already on the way there */
+        ask = 1;
+    }
+    long long in = -1, left = -1, back = -1;
+    home = now;
+    if (!ask) {
+        const int from = sensor_mode(libs, im);
+        const long long t0 = now_ms();
+        int rc = dial_send(libs, m, OG_DIAL_PHOTO), theirs = 0, off = 0, sent = 0;
+        if (rc == 0) {
+            in = wait_mode(fd, im, OG_MODE_PHOTO, OG_PASS_GO);
+            if (in < 0) ask = g_no_way = 1;
+            for (long long t = now_ms(); in >= 0 && left < 0 && now_ms() - t < OG_PASS_SENSOR && !g_stop && mode_now(fd, im) == OG_MODE_PHOTO; nap(2 * OG_AH_LOOK * 1000)) {
+                const int s = sensor_mode(libs, im);
+                if (s >= 0 && s != from && sensor_kind(s) == KIND_NONE) left = now_ms() - t0;
+            }
+            for (long long t = now_ms(); in >= 0 && now_ms() - t < OG_PASS_STAY && !g_stop && mode_now(fd, im) == OG_MODE_PHOTO; nap(OG_AH_LOOK * 1000)) { }
+            for (int i = 0; i < 3 && back < 0; i++) {
+                uint32_t w[5];
+                const uint32_t mode = mode_now(fd, im);
+                off = mode == OG_MODE_OFF || mode == OG_MODE_STARTING;
+                const int known = dial_read(fd, im, &now, &before, w);
+                theirs = known && now == OG_DIAL_PHOTO && before == OG_DIAL_PHOTO;
+                if (off || theirs) break;
+                if (known && (now == OG_DIAL_MOVIE || now == OG_DIAL_SQ)) home = now;      /* the owner turned it meanwhile */
+                for (int k = 0; k < 20 && dial_send(libs, m, home) != 0; k++) usleep(100000);
+                sent++;
+                back = wait_mode(fd, im, OG_MODE_MOVIE, OG_PASS_BACK);
+            }
+        }
+        event("by way of photo mode %u: rc=%d, in photo mode after %lld ms, the sensor after %lld, %s again %lld ms after asking for it (%d)%s, %lld ms in all", ways, rc, in, left, home == OG_DIAL_SQ ? "S&Q" : "movie mode", back, sent,
+              off ? ", the camera goes off" : theirs ? ", the dial was turned to photo mode" : "", now_ms() - t0);
+    }
+    if (g_tell) g_tell = now_ms();
+    if (ask && !g_stop && still_movie(fd, im)) {
+        tally_blink(libs, 3, 80, 80);
+        text_in_movie(libs, im, fd, OG_TEXT_PHOTO, 0xf9e0u, 2500);
+    }
+    return in >= 0 && back >= 0;
+}
+static int g_half_after;                               /* what follow_sensor() gave back */
+static void auto_half(struct og_libs *libs, const struct og_im *im, int fd) {
+    static struct buttons was, now;
+    static unsigned ways;
+    unsigned turns = 0;
+    int after = g_half_after;
+    const int sensor = sensor_mode(libs, (struct og_im *)im);
+#define given g_half_given
+    ways++;
+    for (int press = 1; press <= 2; press++, after = OG_AH_AGAIN) {
+        long long t0 = now_ms();
+        int looks = 0;
+        was.n = 0;
+        for (;;) {
+            if (g_stop || !still_movie(fd, im)) { event("half press %u.%d: none, movie mode was left after %lld ms", ways, press, now_ms() - t0); return; }
+            if (buttons_read(fd, im, &now)) {
+                const uint32_t k = button_first(&was, &now);
+                if (k) { event("half press %u.%d: none, button 0x%03x came first, after %lld ms", ways, press, k, now_ms() - t0); return; }
+                memcpy(&was, &now, sizeof(was));
+                looks++;
+            }
+            if (++turns % 10u == 0u && sensor_moved(libs, (struct og_im *)im, sensor)) { event("half press %u.%d: none, the sensor went to another mode after %lld ms", ways, press, now_ms() - t0); return; }
+            if (now_ms() - t0 >= after) break;
+            nap(OG_AH_LOOK * 1000);
+        }
+        if (!looks) { event("half press %u.%d: none, the buttons cannot be read", ways, press); return; }
+        const long long t1 = now_ms();
+        long long taken = -1;
+        int rc = auto_half_send(libs, 1u);
+        if (rc == 0) {
+            given = g_on_count;
+            while (now_ms() - t1 < OG_AH_HOLD && !g_stop && still_movie(fd, im)) {
+                nap(OG_AH_LOOK * 1000);
+                if (taken < 0 && buttons_read(fd, im, &now) && button_down(&now, OG_AH_KEY)) taken = now_ms() - t1;
+            }
+            for (int i = 0; i < 20 && (rc = auto_half_send(libs, 0u)) != 0; i++) usleep(100000);
+            for (int i = 0; i < 25 && !(buttons_read(fd, im, &now) && !button_down(&now, OG_AH_KEY)); i++) nap(OG_AH_LOOK * 1000);
+        }
+        event("half press %u.%d: rc=%d, down after %lld ms, taken by the application after %lld, up after %lld", ways, press, rc, t1 - t0, taken, now_ms() - t1);
+    }
+}
+
+
+
+
+
+/*@CARD@*/
+/*@BOOT_TIME@*/
+/* A card can take a few seconds to appear. Only after ten seconds without one does this power-on count as "no card". */
+static int card_present_patient(void) {
+    for (int t = 0; t < 50; t++) {
+        if (card_present()) return 1;
+        usleep(200000);
+    }
+    return 0;
+}
+
+/* A file named OPENGATE.OFF on the card keeps open gate off, whatever the button does. */
+static int card_says_off(void) {
+    static char at[256];
+    char p[256];
+    if (find_sd_or_setting_file("OPENGATE.OFF", p, sizeof(p))) {
+        memcpy(at, p, sizeof(at));
+        return 1;
+    }
+    /* It was there: only "no such file" means that it is not any more. A card that does not answer changes nothing. */
+    int fd = at[0] ? open(at, O_RDONLY) : -1;
+    if (fd >= 0) close(fd);
+    if (at[0] && (fd >= 0 || (errno != ENOENT && errno != ENOTDIR))) return 1;
+    at[0] = 0;
+    return 0;
+}
+
+/* One program at a time. A RAM test started while another copy is still putting the memory back waits for it.
+ * Without the lock nothing goes on: two copies would write to the same memory. The file tells the USB tools whom to stop. */
+static int take_lock(void) {
+    int fd = open(OG_LOCK_PATH, O_WRONLY | O_CREAT, 0600);
+    if (fd < 0) return 0;
+    for (int t = 0; t < 150; t++) {
+        if (flock(fd, LOCK_EX | LOCK_NB) == 0) {           /* held until this process ends */
+            char pid[16];
+            int n = snprintf(pid, sizeof(pid), "%-10d\n", (int)getpid());
+            (void)!pwrite(fd, pid, (size_t)n, 0);
+            return 1;
+        }
+        usleep(200000);
+    }
+    close(fd);
+    return 0;
+}
+
+/* ------------------------------------------------------------------ apply or put back, and say so */
+
+static int note_put(void *ctx)     { (void)ctx; return og_rules_begin(&g_rules, 1); }
+static int note_restore(void *ctx) { (void)ctx; return og_rules_begin(&g_rules, 0); }
+static int change_state(struct og_libs *libs, struct og_im *im, int on, uint32_t mode, const char *why, struct og_report *r) {
+    struct og_ctx ctx;
+    long long t0 = now_ms();
+    memset(r, 0, sizeof(*r));
+    int rc = ctx_open(&ctx, libs, im);
+    if (rc == OG_OK) {
+        struct og_io io = io_of(&ctx);
+        g_change_mode = mode;                              /* the one the rules decided in */
+        io.begin = on ? note_put : note_restore;
+        if (on) planes_event("before", &io);
+        rc = og_engine_run(&io, on, r);
+        if (on && rc == OG_OK) planes_event("after", &io);
+    }
+    ctx_close(&ctx);
+    r->rc = rc;
+    g_last_rc = rc;
+    event("%s (%s): rc=%d cause=%d step=%d addr=0x%08x written=%u restored=%u lost=%u raw_pending=%d in %lld ms",
+          on ? "OPEN GATE" : "FACTORY", why, rc, r->cause, r->fail_step, r->fail_addr,
+          r->written, r->restored, r->lost, r->raw_pending, now_ms() - t0);
+    return rc;
+}
+
+/* The text is only drawn in photo mode, so after a change that the dial cut short it is the lamp that tells. */
+static void say_result(struct og_libs *libs, struct og_im *im, int fd_im_ro, int on, int rc) {
+    if (rc == OG_OK && on) {
+        tally_blink(libs, 2, 120, 120);
+        show_osd_pill(im, fd_im_ro, OG_ON_SCREEN, 0x3f6fu, 1400);
+    } else if (rc == OG_OK) {
+        tally_blink(libs, 1, 450, 0);
+        show_osd_pill(im, fd_im_ro, "NORMAL 16:9", 0x49ffu, 1100);
+    } else {
+        char text[32];
+        snprintf(text, sizeof(text), (rc == OG_ERR_ROLLBACK_FAILED) ? OG_TEXT_BATT : (rc == OG_ERR_LEFT_HALF) ? OG_TEXT_BACK :
+                 (rc == OG_ERR_IN_MOVIE) ? OG_TEXT_PHOTO : OG_TEXT_NO ": %d", -rc);
+        tally_blink(libs, 5, 80, 80);
+        show_osd_pill(im, fd_im_ro, text, 0xf9e0u, 2500);
+    }
+}
+
+static const struct og_safety_cfg *rules_cfg(void) { return g_ram_test ? NULL : &OG_CFG; }
+
+static void remove_self(const char *why) {
+    if (!still_here()) return;                            /* its name may be another file's by now */
+    int rc = og_remove_self(&OG_CFG);
+    for (int t = 0; rc != 0 && t < 10 && !g_stop; t++) {
+        usleep(3000000);
+        rc = og_remove_self(&OG_CFG);
+    }
+    event("%s: %s", rc == 0 ? "removed itself" : "could not remove itself, the next start tries again", why);
+}
+
+/* Asked to stop by the USB tools: the camera is up and well, so this was no failed start, however short. */
+static int leave(int rc) {
+    if (!still_here()) return rc;
+    if (!g_ram_test) og_clear_starts(&OG_CFG);
+    if (g_rules.noted) og_clear_attempts(&OG_CFG);
+    return rc;
+}
+/* It cannot work here. The note of this start stays: if three in a row come to nothing, the program goes. */
+static int give_up(const char *stage, int rc) {
+    boot_mark(stage);
+    return g_stop ? leave(rc) : rc;
+}
+
+/* The power switch makes the coprocessor start again, and the main processor only sleeps: the encoder side stays at 4224, and the
+ * next clip would be a 16:9 picture in a 3:2 frame, with no warning. The switch always shows: the mode value reads 0 for almost
+ * four seconds, until the camera is up again, so then nothing has to be read to know. Taking the card out can do the same on other
+ * bodies, and nothing announces it (/proc/snsc_boot_time does not start again on this camera): so three seconds after every change
+ * of the mode value or of the card, and after an apply, look. */
+static int coprocessor_reset(struct og_libs *libs, struct og_im *im) {
+    struct og_ctx ctx;
+    int gone = -1;
+    if (ctx_open(&ctx, libs, im) == OG_OK) {
+        struct og_io io = io_of(&ctx);
+        gone = og_engine_gone(&io);
+    }
+    ctx_close(&ctx);
+    return gone;
+}
+
+/* It runs from a copy of itself on the RAM disk, not from its file on /setting. While a program runs, the kernel keeps the file it
+ * was started from in memory, with where that file was in the folder. Should the camera save a memory image then, and the program
+ * be taken away later, waking from that image would bring back a file that is no longer there, and the kernel could hand it to a
+ * new file that took its place in the folder (fat_build_inode looks for the place, not for the name: review of 20-dic, H3). A copy
+ * in RAM is in the image with everything else, and started from it, nothing of /setting stays open. The same name: the USB tools
+ * stop it by its name. If the copy cannot be made, or does not read back the same as the file it came from, it runs from /setting,
+ * as it did before. Only the first copy of a power-on gets here. A RAM test does the same from its file on the RAM disk, so that the
+ * camera runs all of this before anything is installed. */
+/* What leave_parent() found, said once: before starting again from the copy, which finds nothing left to close. */
+static void say_handed(void) {
+    static int told = 0;
+    if (told++) return;
+    event("handed down and closed: %d, scheduler %d, nice %d:%s", g_handed_n, g_handed_sched, g_handed_nice, g_handed);
+}
+
+#define OG_RUN_DIR   "/tmp_wbshd/og4224"
+#define OG_RUN_PATH  OG_RUN_DIR "/opengated"
+#define OG_RUN_MAX   (128 * 1024)
+static void run_from_ram(const char *how) {
+    static char a[4096], b[4096];
+    const char *tmp = OG_RUN_PATH ".tmp";
+    int in = open("/proc/self/exe", O_RDONLY);
+    (void)mkdir(OG_RUN_DIR, 0700);
+    (void)unlink(tmp);
+    int out = in < 0 ? -1 : open(tmp, O_RDWR | O_CREAT | O_EXCL, 0700);
+    int ok = out >= 0;
+    ssize_t n, total = 0;
+    while (ok && (n = read(in, a, sizeof(a))) > 0) {
+        total += n;
+        ok = total <= OG_RUN_MAX && write(out, a, (size_t)n) == n;
+    }
+    for (ssize_t at = 0; ok && at < total; at += n) {       /* both again, from the start: the same bytes, and no more */
+        n = total - at < (ssize_t)sizeof(a) ? total - at : (ssize_t)sizeof(a);
+        ok = pread(in, a, (size_t)n, at) == n && pread(out, b, (size_t)n, at) == n && memcmp(a, b, (size_t)n) == 0;
+    }
+    ok = ok && total > 0 && pread(out, b, 1, total) == 0;
+    if (out >= 0) close(out);
+    if (in >= 0) close(in);
+    if (ok && rename(tmp, OG_RUN_PATH) == 0) {
+        char *const args[] = { (char *)OG_RUN_PATH, (char *)how, (char *)"--from-ram", NULL };
+        say_handed();
+        execv(OG_RUN_PATH, args);
+    }
+    (void)unlink(tmp);
+    event("it could not start from its copy (%d bytes, error %d): it runs from its file", (int)total, errno);
+}
+
+/* RAM test only: the mode values the camera goes through, and what the boot time says. Takes no time: a RAM test has to behave
+ * exactly as the installed program does. */
+static void watch(uint32_t sysmode) {
+    static uint32_t mode = 0xffffffffu;
+    static int lines = 0;
+    if (sysmode == mode || lines >= 80) return;
+    event("mode %d -> %u, boot time %lld", (int)mode, sysmode, read_boot_time());
+    mode = sysmode;
+    lines++;
+}
+
+int main(int argc, char **argv) {
+    leave_parent();
+    if (argc >= 2 && strcmp(argv[1], "--self-check") == 0) return run_self_check();
+#ifndef OG_LEAN
+    if (argc >= 2 && strcmp(argv[1], "--compat-check") == 0) return run_compat_check();
+    if (argc >= 2 && strcmp(argv[1], "--probe") == 0) return run_probe();
+    if (argc >= 2 && strcmp(argv[1], "--defects") == 0) return run_defects();
+#endif
+    g_ram_test = (argc >= 2 && strcmp(argv[1], "--ram-test") == 0);
+    int from_boot = (argc >= 2 && strcmp(argv[1], "--from-fserr") == 0);
+    if (!g_ram_test && !from_boot) return 1;
+    g_from_boot = from_boot;
+    const int from_ram = argc >= 3 && strcmp(argv[2], "--from-ram") == 0;               /* the copy run_from_ram() started */
+
+    if (from_boot && !from_ram) {
+        /* startBTCore.sh runs again whenever Bluetooth does, the camera filming or not. So a copy that is not the first of this
+         * power-on writes nothing at all to the flash. */
+        daemonize();
+        for (int t = 0; t < 300 && !ram_dir_writable(OG_CFG.ram_dir); t++) usleep(200000);
+        enum og_claim c = (enum og_claim)og_claim_boot(&OG_CFG);
+        if (c == OG_CLAIM_DOUBT && still_here() && og_note_start(&OG_CFG) != 0) remove_self("no RAM disk");
+        if (c != OG_CLAIM_WON) return 0;
+        run_from_ram(argv[1]);                             /* does not come back if the copy starts */
+    }
+    if (g_ram_test && !from_ram) run_from_ram(argv[1]);
+    if (g_ram_test) (void)setsid();                        /* outlive the service program that started it */
+    signal(SIGPIPE, SIG_IGN);
+    signal(SIGHUP, SIG_IGN);
+    signal(SIGINT, stop_signal);
+    signal(SIGTERM, stop_signal);
+    if (!take_lock()) { event("another copy did not stop, or the lock cannot be made"); return 5; }
+    /* All of this program in memory, now and for as long as it runs, before anything else is loaded: should the camera ever save
+     * a memory image with it running, the image holds all of it, and nothing of it has to be read again from a file that may be
+     * gone by then. About 1 MB with the C library; memory locks are not passed on to a child, so after daemonize. */
+    if (mlockall(MCL_CURRENT) != 0) event("memory lock: error %d", errno);
+    event("running from %s", from_ram ? OG_RUN_PATH : argv[0]);
+    /* The brakes, before anything else is looked for or done. A look at /setting first. It was there: the start line read its file a
+     * moment ago. Not there now, twice, and it was taken away since: it goes, having written nothing. */
+    g_seen = from_boot;
+    if (from_boot && !still_here()) return 0;
+    if (from_boot && (og_crash_gate(&OG_CFG) != OG_ACT_PROCEED || og_note_start(&OG_CFG) != 0)) {
+        remove_self("two crashes, or two starts that ended early");
+        return 0;
+    }
+    boot_mark_reset();
+    boot_mark("exec");
+    if (from_boot) {
+        usleep(1000000);
+        int dc = open("/proc/sys/vm/drop_caches", O_WRONLY);
+        if (dc >= 0) { (void)!write(dc, "3\n", 2); close(dc); }
+    }
+
+    struct og_libs libs;
+    memset(&libs, 0, sizeof(libs));
+    for (int tries = 0; tries < 300 && !g_stop; tries++) {
+        if (load_sony_libs(&libs) == OG_OK) break;
+        nap(200000);
+    }
+    if (g_gone) return leave(0);
+    if (!libs.osal_valloc || !libs.osal_dyn_id) return give_up("giveup_libs", 2);
+
+    struct og_im im;
+    memset(&im, 0, sizeof(im));
+    int found = 0;
+    for (int tries = 0; tries < 900 && !found && !g_stop; tries++) {
+        im.pid = find_im_pid();
+        found = im.pid > 0 && find_im_maps(&im) == OG_OK;
+        if (!found) nap(200000);
+    }
+    if (g_gone) return leave(0);
+    if (!found) return give_up("giveup_im", 3);
+    boot_mark("camera_found");
+
+    char mem_path[64];
+    snprintf(mem_path, sizeof(mem_path), "/proc/%d/mem", im.pid);
+    int fd_im_ro = open(mem_path, O_RDONLY);
+    if (fd_im_ro < 0) return give_up("giveup_mem", 4);
+
+    int inert = 0;
+    if (!g_ram_test) {
+        int card = card_present_patient();
+        dump_card_probe(card);
+        boot_mark(card ? "card=yes" : "card=no");
+        if (!still_here()) return 0;                       /* nothing of it is in the camera yet */
+        int act = og_safety_gate(&OG_CFG, card);
+        if (act == OG_ACT_REMOVE) {
+            remove_self("no card twice in a row");
+            write_status_file(&im, 99, 0, "self_remove");
+            return 0;
+        }
+        inert = (act == OG_ACT_RUN_STOCK);
+    }
+    og_rules_init(&g_rules, rules_cfg(), inert);
+    event("start: %s %s rate=%s ram_test=%d inert=%d", OG_BODY_NAME, OG_PICTURE, OG_RATE_TEXT, g_ram_test, inert);
+    if (!from_ram) say_handed();                        /* the copy finds nothing: said before it started */
+    boot_mark(inert ? "inert_no_card" : "armed");
+    write_status_file(&im, 99, 0, "armed");
+
+    int was_movie = -1, was_off = 0, card_off = 0, count_planes = 0, card = -1, look = 0, tries = 0, blind = 0;
+    uint32_t last_mode = 0xffffffffu, up = 0;
+    long long key_seen = 0;
+
+    for (uint32_t tick = 0;; tick++) {
+        struct og_tick in;
+        memset(&in, 0, sizeof(in));
+        uint32_t sysmode = OG_SYSMODE_MOVIE;
+        if (im_read_u32(fd_im_ro, im.appfw_base + OG_APPFW_SYSMODE_OFF, &sysmode) != 0) {
+            int old_pid = im.pid;
+            close(fd_im_ro);
+            fd_im_ro = -1;
+            while (fd_im_ro < 0) {                         /* the camera application went away: wait for the next one */
+                if (g_stop && !g_rules.on && !g_rules.clean_pending) return leave(0);      /* otherwise it has to put back first */
+                nap(500000);
+                memset(&im, 0, sizeof(im));
+                im.pid = find_im_pid();
+                if (im.pid <= 0 || find_im_maps(&im) != OG_OK) continue;
+                snprintf(mem_path, sizeof(mem_path), "/proc/%d/mem", im.pid);
+                fd_im_ro = open(mem_path, O_RDONLY);
+            }
+            event("camera application: pid %d, was %d", im.pid, old_pid);
+            if (im.pid != old_pid) og_rules_app_restarted(&g_rules);
+            else if (!look) { look = OG_SETTLE_TICKS; tries = 0; }     /* the power switch may have gone by unseen */
+            continue;
+        }
+        const int photo = (sysmode == OG_MODE_PHOTO), movie = (sysmode == OG_MODE_MOVIE);
+        const int awake = photo || movie || sysmode == OG_MODE_USB;
+        in.mode = sysmode;
+        if (sysmode != last_mode) { look = OG_SETTLE_TICKS; tries = 0; }
+        const int photo_before = last_mode == OG_MODE_PHOTO;
+        last_mode = sysmode;
+        if (from_boot && awake && ++up == OG_HEALTHY_TICKS && still_here()) og_clear_starts(&OG_CFG);
+        if (sysmode == OG_MODE_OFF) was_off = 1;
+        else if (awake && was_off) {
+            was_off = 0;
+            in.woke = 1;
+            if (g_rules.on || g_rules.raw_pending) event("back from the power switch: the coprocessor is at factory again");
+        }
+
+        if (was_movie >= 0 && movie != was_movie && g_rules.on) {
+            event("%s movie mode with open gate applied", movie ? "entered" : "left");
+            count_planes = !movie;
+        }
+        if (movie && g_rules.on) {
+            g_half_after = follow_sensor(&libs, &im, fd_im_ro, was_movie != 1 || g_anew, photo_before || g_anew);
+            g_anew = g_half_after == OG_BY_PHOTO && by_photo(&libs, &im, fd_im_ro);
+            if (g_half_after >= 0) auto_half(&libs, &im, fd_im_ro);
+        } else if (photo && g_rules.on && og_engine_is_aside() && !look && !blind && g_rules.settle >= OG_SETTLE_TICKS && !g_rules.hold && g_aside_fails < OG_ASIDE_TRIES)
+            (void)set_aside(&libs, &im, 1, OG_MODE_PHOTO);
+        tell_aside(&libs, &im, fd_im_ro, sysmode);
+        was_movie = movie;
+        if (count_planes && photo && g_rules.settle >= OG_SETTLE_TICKS && !g_rules.hold) {   /* read only, not during the switch, nor while the button is held */
+            struct og_ctx ctx;
+            count_planes = 0;
+            if (ctx_open(&ctx, &libs, &im) == OG_OK) {
+                struct og_io io = io_of(&ctx);
+                planes_event("after movie", &io);
+            }
+            ctx_close(&ctx);
+        }
+
+        if (photo && tick % 20u == 0u && !g_rules.hold) find_key_addrs(fd_im_ro, &im);
+        if (photo) in.key = read_toggle_pressed(fd_im_ro, &im);
+        in.late = now_ms() - key_seen > OG_LATE_MS;
+        key_seen = now_ms();
+        /* Every two seconds, and in the tick in which the button does its work: the card may have just gone in. After the button, and
+         * not in the middle of a press: a slow card must not make it look as if nobody had been watching the button. */
+        if (photo && (g_rules.hold ? g_rules.hold + 1u >= OG_HOLD_TICKS : tick % 20u == 0u)) card_off = card_says_off();
+        in.card_off = card_off;
+        /* og_rules_tick takes the crash note away in this tick: after a wake, or 20 s after the last change */
+        if (g_rules.noted && awake && (in.woke || g_rules.healthy + 1u >= OG_HEALTHY_TICKS)) (void)still_here();
+        in.stop = g_stop ? 1 : 0;
+
+        if (tick % 10u == 0u) {
+            int c = card_present();
+            if (c != card) {
+                if (card >= 0) { look = OG_SETTLE_TICKS; tries = 0; }
+                event("card: %d (%s)", c, g_card_diag);
+                card = c;
+            }
+        }
+        if (look && awake && --look == 0 && g_rules.on) {
+            int gone = coprocessor_reset(&libs, &im);
+            blind = gone < 0 && ++tries < OG_LOOK_TRIES;       /* until a look says something, whatever happens in between */
+            if (blind) look = 10;
+            else {
+                tries = 0;
+                in.gone = gone != 0;
+                if (gone) event(gone > 0 ? "the coprocessor is at factory again" : "the coprocessor cannot be read");
+            }
+        }
+        in.blind = blind && g_rules.on;
+        if (g_ram_test) watch(sysmode);
+
+        enum og_do what = og_rules_tick(&g_rules, &in);
+        if (what == OG_DO_REMOVE) {                        /* the crash note could not be written: do not go on */
+            remove_self("the crash note cannot be written");
+            write_status_file(&im, sysmode, in.key, "note_failed_self_remove");
+            return 0;
+        }
+        if (what == OG_DO_EXIT) {
+            event("stopped");
+            write_status_file(&im, sysmode, 0, "stopped");
+            return leave(0);
+        }
+        if (what == OG_DO_WARN) {
+            tally_blink(&libs, 3, 80, 80);
+            if (photo && g_rules.fails >= OG_FAILS_WARN) show_osd_pill(&im, fd_im_ro, OG_TEXT_BATT, 0xf9e0u, 2500);   /* it has tried by itself, and cannot */
+        }
+        if (what == OG_DO_APPLY && !still_here()) what = OG_DO_NOTHING;          /* it has gone: no open gate, and no note for it */
+        if (what == OG_DO_RESTORE) (void)still_here();     /* gone: the factory state goes back all the same, with no note */
+        if (what == OG_DO_APPLY || what == OG_DO_RESTORE) {
+            int on = (what == OG_DO_APPLY), asked = g_rules.by_button;
+            struct og_report r;
+            int rc = change_state(&libs, &im, on, sysmode, asked ? "button" : "automatic", &r);
+            og_rules_result(&g_rules, on, rc, r.raw_pending);
+            if (rc != OG_OK) g_fail_count++;
+            else if (on) g_on_count++;
+            else g_off_count++;
+            if (asked) say_result(&libs, &im, fd_im_ro, on, rc);
+            look = OG_SETTLE_TICKS;                        /* for these seconds nobody was looking at the mode value */
+            tries = 0;
+            write_status_file(&im, sysmode, in.key, on ? "open_gate_asked" : "factory_asked");
+        }
+        if ((tick % 50u) == 0u) write_status_file(&im, sysmode, in.key, "running");
+        nap(OG_POLL_US);
+    }
+}

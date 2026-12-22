@@ -1,0 +1,393 @@
+{
+  "schema_version": 1,
+  "design": "ddxbase_zv_202",
+  "build": "zve1_202",
+  "version_txt": "32000_08.2025101101",
+  "camera": "ZV-E1, firmware 2.02",
+  "sensor": "IMX510_12MP",
+  "title": "Open-gate dead/hot-pixel BASE defect-table redirect (volatile RAM)",
+  "credit": "Maximapple (GPL-3.0-or-later)",
+  "upstream_pr": "ArcaneLantern/zve1-open-gate-test#49",
+  "hw_verified": true,
+  "status": "hardware A/B verified on 3840x2560 PAL ZV-E1 2.02 (zve1#34 dark-frame ISO 12800: 92->0 very bright, 301->1 bright, 729->7 medium, 1352->32 faint, peak 64824->22953); 4224x2816 (h=2832) +8-row rect.y_off fix (zve1#49@b8ad165) is offline-emulated.",
+  "cave_note": "Relocated from upstream 0xc0ff40 to 0xc44500 in dead-zero .text tail (44 words + 16 B zero guard) to guarantee zero overlap with og_fhd60_3x2_zv_202 (K16 @ 0xc0ff30..0xc0ff80) and hdmi32_pro_zv_202 (P16 @ 0xc44380..0xc44488).",
+  "persistent_writes": false,
+  "cpapp_base": "0x108000",
+  "cpapp_sha256": "8e1ee4c48ee1c94c9edd6fe71f6633b7ba689d71ca4998feb1a421bf7b49de2a",
+  "trigger": {
+    "drive_modes_masked_0x2000": [
+      "0x08c0",
+      "0x0820"
+    ],
+    "drive_modes_all": [
+      "0x08c0",
+      "0x28c0",
+      "0x0820",
+      "0x2820"
+    ],
+    "stock_rect_h_threshold": 2408,
+    "open_gate_rect_h": [
+      2848,
+      2832
+    ],
+    "base_lookup_mode": "0x8000",
+    "base_lookup_hwid2_rule": "(img5[4] & 0x60) | 0x10"
+  },
+  "ddx_symbols": {
+    "caller_sig": "0x8c1b8c",
+    "start_entry": "0x8c1b8c",
+    "live_commit": "0x8c1bb8",
+    "resume": "0x8c1bbe",
+    "cave": "0xc44500",
+    "fn_lookup_desc": "0x8c1d1e",
+    "fn_load_ddx": "0x8c10b0",
+    "fn_rect": "0x8c1be4",
+    "fn_get_ctx": "0x8c0dc8",
+    "tbl_factory": "0x17b5100",
+    "tbl_user": "0x17b71f0",
+    "enable_flag": "0x17b4de0",
+    "disable_byte": "0x1a43713",
+    "gen_byte": "0x19ed25a",
+    "sens_cfg_byte": "0x1fc7bd0",
+    "cave_bytes": 176,
+    "cave_words": 44
+  },
+  "steps": {
+    "cave_apply": "U16",
+    "commit_apply": "W16",
+    "commit_putback": "W17",
+    "cave_putback": "U17"
+  },
+  "step1_cave": {
+    "design": "ddxbase_zv_202_cave",
+    "description": "Write 44-word Thumb-2 cave into dead-zero .text tail 0xc44500..0xc445b0 (unreachable until W16)",
+    "guards": [
+      {
+        "ram_address": "0xc444f0",
+        "len": 16,
+        "bytes": "00000000000000000000000000000000"
+      },
+      {
+        "ram_address": "0xc445b0",
+        "len": 16,
+        "bytes": "00000000000000000000000000000000"
+      }
+    ],
+    "sites": [
+      {
+        "ram_address": "0xc44500",
+        "old": "00000000",
+        "new": "2b46d6f8",
+        "note": "cave word 0"
+      },
+      {
+        "ram_address": "0xc44504",
+        "old": "00000000",
+        "new": "00c02cf4",
+        "note": "cave word 1"
+      },
+      {
+        "ram_address": "0xc44508",
+        "old": "00000000",
+        "new": "005cbcf5",
+        "note": "cave word 2"
+      },
+      {
+        "ram_address": "0xc4450c",
+        "old": "00000000",
+        "new": "0c6f02d0",
+        "note": "cave word 3"
+      },
+      {
+        "ram_address": "0xc44510",
+        "old": "00000000",
+        "new": "bcf5026f",
+        "note": "cave word 4"
+      },
+      {
+        "ram_address": "0xc44514",
+        "old": "00000000",
+        "new": "48d1d2f8",
+        "note": "cave word 5"
+      },
+      {
+        "ram_address": "0xc44518",
+        "old": "00000000",
+        "new": "00c04ff6",
+        "note": "cave word 6"
+      },
+      {
+        "ram_address": "0xc4451c",
+        "old": "00000000",
+        "new": "ff7ef445",
+        "note": "cave word 7"
+      },
+      {
+        "ram_address": "0xc44520",
+        "old": "00000000",
+        "new": "42d092f8",
+        "note": "cave word 8"
+      },
+      {
+        "ram_address": "0xc44524",
+        "old": "00000000",
+        "new": "14c01cf0",
+        "note": "cave word 9"
+      },
+      {
+        "ram_address": "0xc44528",
+        "old": "00000000",
+        "new": "020f3dd1",
+        "note": "cave word 10"
+      },
+      {
+        "ram_address": "0xc4452c",
+        "old": "00000000",
+        "new": "b3f800c0",
+        "note": "cave word 11"
+      },
+      {
+        "ram_address": "0xc44530",
+        "old": "00000000",
+        "new": "40f6681e",
+        "note": "cave word 12"
+      },
+      {
+        "ram_address": "0xc44534",
+        "old": "00000000",
+        "new": "f44537d9",
+        "note": "cave word 13"
+      },
+      {
+        "ram_address": "0xc44538",
+        "old": "00000000",
+        "new": "b2f81ce0",
+        "note": "cave word 14"
+      },
+      {
+        "ram_address": "0xc4453c",
+        "old": "00000000",
+        "new": "f44533d0",
+        "note": "cave word 15"
+      },
+      {
+        "ram_address": "0xc44540",
+        "old": "00000000",
+        "new": "0fb48ab0",
+        "note": "cave word 16"
+      },
+      {
+        "ram_address": "0xc44544",
+        "old": "00000000",
+        "new": "00200021",
+        "note": "cave word 17"
+      },
+      {
+        "ram_address": "0xc44548",
+        "old": "00000000",
+        "new": "cde90001",
+        "note": "cave word 18"
+      },
+      {
+        "ram_address": "0xc4454c",
+        "old": "00000000",
+        "new": "cde90201",
+        "note": "cave word 19"
+      },
+      {
+        "ram_address": "0xc44550",
+        "old": "00000000",
+        "new": "cde90401",
+        "note": "cave word 20"
+      },
+      {
+        "ram_address": "0xc44554",
+        "old": "00000000",
+        "new": "cde90601",
+        "note": "cave word 21"
+      },
+      {
+        "ram_address": "0xc44558",
+        "old": "00000000",
+        "new": "4ff40040",
+        "note": "cave word 22"
+      },
+      {
+        "ram_address": "0xc4455c",
+        "old": "00000000",
+        "new": "08903079",
+        "note": "cave word 23"
+      },
+      {
+        "ram_address": "0xc44560",
+        "old": "00000000",
+        "new": "60210840",
+        "note": "cave word 24"
+      },
+      {
+        "ram_address": "0xc44564",
+        "old": "00000000",
+        "new": "10308df8",
+        "note": "cave word 25"
+      },
+      {
+        "ram_address": "0xc44568",
+        "old": "00000000",
+        "new": "24006846",
+        "note": "cave word 26"
+      },
+      {
+        "ram_address": "0xc4456c",
+        "old": "00000000",
+        "new": "08a94a46",
+        "note": "cave word 27"
+      },
+      {
+        "ram_address": "0xc44570",
+        "old": "00000000",
+        "new": "7df4d5fb",
+        "note": "cave word 28"
+      },
+      {
+        "ram_address": "0xc44574",
+        "old": "00000000",
+        "new": "9df814c0",
+        "note": "cave word 29"
+      },
+      {
+        "ram_address": "0xc44578",
+        "old": "00000000",
+        "new": "1cf0020f",
+        "note": "cave word 30"
+      },
+      {
+        "ram_address": "0xc4457c",
+        "old": "00000000",
+        "new": "09d02888",
+        "note": "cave word 31"
+      },
+      {
+        "ram_address": "0xc44580",
+        "old": "00000000",
+        "new": "40f62031",
+        "note": "cave word 32"
+      },
+      {
+        "ram_address": "0xc44584",
+        "old": "00000000",
+        "new": "091a03dd",
+        "note": "cave word 33"
+      },
+      {
+        "ram_address": "0xc44588",
+        "old": "00000000",
+        "new": "686800eb",
+        "note": "cave word 34"
+      },
+      {
+        "ram_address": "0xc4458c",
+        "old": "00000000",
+        "new": "51006860",
+        "note": "cave word 35"
+      },
+      {
+        "ram_address": "0xc44590",
+        "old": "00000000",
+        "new": "01200df1",
+        "note": "cave word 36"
+      },
+      {
+        "ram_address": "0xc44594",
+        "old": "00000000",
+        "new": "280e9ee8",
+        "note": "cave word 37"
+      },
+      {
+        "ram_address": "0xc44598",
+        "old": "00000000",
+        "new": "0f0018bf",
+        "note": "cave word 38"
+      },
+      {
+        "ram_address": "0xc4459c",
+        "old": "00000000",
+        "new": "6a467cf4",
+        "note": "cave word 39"
+      },
+      {
+        "ram_address": "0xc445a0",
+        "old": "00000000",
+        "new": "87fd0eb0",
+        "note": "cave word 40"
+      },
+      {
+        "ram_address": "0xc445a4",
+        "old": "00000000",
+        "new": "7df40bbb",
+        "note": "cave word 41"
+      },
+      {
+        "ram_address": "0xc445a8",
+        "old": "00000000",
+        "new": "7cf482fd",
+        "note": "cave word 42"
+      },
+      {
+        "ram_address": "0xc445ac",
+        "old": "00000000",
+        "new": "7df407bb",
+        "note": "cave word 43"
+      }
+    ]
+  },
+  "step2_commit": {
+    "design": "ddxbase_zv_202_commit",
+    "description": "Single atomic 4-byte-aligned commit word at 0x8c1bb8 -> b.w 0xc44500",
+    "guards": [
+      {
+        "ram_address": "0x8c1ba8",
+        "len": 16,
+        "bytes": "1df84046b6f655fcfff70af941465a46"
+      },
+      {
+        "ram_address": "0x8c1bbc",
+        "len": 16,
+        "bytes": "79fa0fb0bde8000ff0bdb0b502af0546"
+      }
+    ],
+    "sites": [
+      {
+        "ram_address": "0x8c1bb8",
+        "old": "2b46fff7",
+        "new": "82f3a2bc",
+        "note": "COMMIT: b.w 0xc44500"
+      }
+    ]
+  },
+  "guards": [
+    {
+      "ram_address": "0xc444f0",
+      "len": 16,
+      "bytes": "00000000000000000000000000000000",
+      "note": "16-byte dead-zero guard bracketing cave"
+    },
+    {
+      "ram_address": "0xc445b0",
+      "len": 16,
+      "bytes": "00000000000000000000000000000000",
+      "note": "16-byte dead-zero guard bracketing cave"
+    },
+    {
+      "ram_address": "0x8c1ba8",
+      "len": 16,
+      "bytes": "1df84046b6f655fcfff70af941465a46",
+      "note": "16-byte stock code guard bracketing commit site"
+    },
+    {
+      "ram_address": "0x8c1bbc",
+      "len": 16,
+      "bytes": "79fa0fb0bde8000ff0bdb0b502af0546",
+      "note": "16-byte stock code guard bracketing commit site"
+    }
+  ]
+}
