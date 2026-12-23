@@ -55,6 +55,7 @@ It also gives a half press of the shutter button by itself when you go from phot
 | Switching the camera off with open gate on | It comes back in stock 16:9, and C1 works again |
 | Camera switched off with the program loaded | Two times: 5 hours, and a night of about 11 hours |
 | The version of 22 December, in use and switched off in between | Still running after 10 hours 24 minutes, no failure in its log |
+| This version, in use and switched off in between | Still running after more than 11 hours, no failure in its log |
 | The two temperatures on the screen | Yes. Inside this program since 23 December: they start by themselves, C1 hides and shows them in movie mode, and they are not in the clips. Before, as a separate program, in 36 minutes of readings, up to 61.5 °C in the sensor and 65.7 °C in the body, and the camera did not shut down |
 
 | Not tested, or not working | |
