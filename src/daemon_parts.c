@@ -30,11 +30,18 @@
 #include <sys/stat.h>
 #include <sys/ioctl.h>
 #include <sys/resource.h>
+#include <sys/prctl.h>
+#include <sys/wait.h>
+#include <spawn.h>
 
 #include "body_config.h"
 #include "og_engine.h"
 #include "og_safety.h"
 #include "og_rules.h"
+
+/* The frame of a text that says something went wrong. The picture of menus takes red, green, blue and how much covers, four bits each, as
+ * the owner saw on 22-Dec-2026: the first one, from OpenGate Studio, says "covers nothing", and there is no frame. The rest keep it, unchanged. */
+#define OG_BAD_COLOR 0xfa0fu
 
 /* What the 29.97p tables say otherwise in body_config.h. */
 #ifndef OG_ON_SCREEN
@@ -723,7 +730,7 @@ static int follow_sensor(struct og_libs *libs, struct og_im *im, int fd, int fre
             if (g_aside_fails < OG_ASIDE_TRIES) { want = on; wait = 1; }      /* again in 0.2 s */
             else if (!on) {
                 tally_blink(libs, 5, 80, 80);
-                text_in_movie(libs, im, fd, OG_TEXT_STOP, 0xf9e0u, 2500);
+                text_in_movie(libs, im, fd, OG_TEXT_STOP, OG_BAD_COLOR, 2500);
             }
         }
     }
@@ -862,7 +869,7 @@ static int by_photo(struct og_libs *libs, struct og_im *im, int fd) {
     if (g_tell) g_tell = now_ms();
     if (ask && !g_stop && still_movie(fd, im)) {
         tally_blink(libs, 3, 80, 80);
-        text_in_movie(libs, im, fd, OG_TEXT_PHOTO, 0xf9e0u, 2500);
+        text_in_movie(libs, im, fd, OG_TEXT_PHOTO, OG_BAD_COLOR, 2500);
     }
     return in >= 0 && back >= 0;
 }
@@ -910,6 +917,433 @@ static void auto_half(struct og_libs *libs, const struct og_im *im, int fd) {
 
 
 
+/* Where the copy of itself is that it runs from (run_from_ram(), below). */
+#define OG_RUN_DIR   "/tmp_wbshd/og4224"
+#define OG_RUN_PATH  OG_RUN_DIR "/opengated"
+
+/* OG_TEMPS: the temperatures are part of the program, which starts them as a second process of its own (temps_look(), below). */
+/* The temperatures on the rear screen while the camera is used, for a tool of its own (built with -DOG_THERMO, never installed;
+ * the author's notes) or inside the program (OG_TEMPS). It reads the camera's table of sensors from the coprocessor once a second, with the 64-byte read the program
+ * uses for open gate, and paints them in the picture of menus and symbols, the same way as the texts of the program: S for the sensor
+ * and C for the body, one above the other, only the letters and a dark edge, in a colour that follows the temperature. It is not in
+ * the clips. Nothing else of the camera is written. It runs beside a RAM test or without one, and ends by itself after four hours; inside
+ * the program it ends with it.
+ *
+ * The table was found on this camera on 21-Dec-2026 by comparing it cold and hot: rows of 10 bytes, and the battery's charge, twice. */
+#define OG_THERMO_PATH   "/tmp_wbshd/og_temp_watch.txt"
+#define OG_THERMO_LOCK   "/tmp_wbshd/og_temp.lock"
+#define OG_THERMO_BUSY   60          /* how it ends when another one is on the screen */
+#define OG_THERMO_MS     0x7fffffffffffLL
+#define OG_THERMO_MAX    200000L
+#define OG_THERMO_NOTE   20000LL     /* between two lines of the file: twelve hours of use, and then it begins again */
+#define OG_THERMO_EVERY  1000u       /* between two looks at the letters. The camera paints its picture anew and shows it some milliseconds later:
+                                      * with 5 ms between looks the letters were seen to blink, on the camera, 22-Dec-2026 */
+#define OG_THERMO_ASK    5u          /* one look in so many also asks the camera for its mode and where the pictures are */
+#define OG_THERMO_ALL    100u        /* and one in so many looks at every row */
+#define OG_THERMO_READ   1000LL
+#define OG_THERMO_SETTLE 1500LL      /* after a change of the mode value: the camera is making its screens again */
+#define OG_THERMO_SAME   4           /* times in a row that asking has to give the same two pictures before anything is painted in them */
+#define THERMO_AT        0x011bc870u /* the table */
+#define THERMO_LEN       0x60u
+#define THERMO_PCT       0x011bc75cu
+#define THERMO_PCT2      0x011bc7bcu
+#define THERMO_X         448u        /* columns and widths are whole lines of the processor's cache: 32 pixels */
+#define THERMO_W         96u
+#define THERMO_Y         56u
+#define THERMO_H         36u
+#define THERMO_LINE      18u         /* from one line of text to the next */
+#define THERMO_KEY       8u          /* the row that is looked at in each line: every letter has ink there */
+#define THERMO_ROW       (THERMO_W * 2u)
+#define THERMO_NONE      (-1000)
+/* A point is red, green, blue and how solid it is, four bits each, as the colours of Studio's texts say; 0 is nothing at all. */
+#define THERMO_EDGE      0x000du
+#define THERMO_GREY      0xcccfu
+#define THERMO_RED       0xf22fu
+/* The degrees at which the camera switches itself off. Not known yet on this camera: it was still working with 61 and 65. Until they
+ * are, red is never shown. */
+#define THERMO_OFF_SENSOR 0
+#define THERMO_OFF_BODY   0
+
+struct thermo { int sensor, body, batt, pct; uint16_t raw[9]; };           /* tenths of a degree */
+
+static int thermo_half(uint32_t v) { return v == 0xffffu || v > 300u ? THERMO_NONE : (int)v * 5 - 200; }
+/* OpenGate Studio's table of Sony's thermistor. */
+static int thermo_adc(uint32_t v) {
+    static const int16_t lut[22] = { 1312, 1136, 1008, 908, 825, 752, 688, 630, 576, 525, 476, 429, 383, 338, 292, 245, 197, 146, 90, 29, -43, -133 };
+    if (v < 100u || v > 940u) return THERMO_NONE;
+    const uint32_t i = (v - 100u) / 40u;
+    return i >= 21u ? lut[21] : lut[i] + (lut[i + 1u] - lut[i]) * (int)((v - 100u) % 40u) / 40;
+}
+/* 1 = read, and it is that table: the sensor's two forms say the same, the four of the body are thermistors, and the charge is there twice. */
+static int thermo_read(struct opened *o, struct thermo *t) {
+    static const uint8_t at[9] = { 0x00, 0x0a, 0x14, 0x16, 0x28, 0x3c, 0x50, 0x5c, 0x5e }, body[4] = { 0, 1, 5, 6 };
+    struct og_ctx ctx;
+    uint8_t b[THERMO_LEN], p[2], q[2];
+    const int ok = ctx_open(&ctx, &o->libs, &o->im) == OG_OK && cp_read(&ctx, THERMO_AT, b, THERMO_LEN) == OG_OK &&
+                   cp_read(&ctx, THERMO_PCT, p, 2) == OG_OK && cp_read(&ctx, THERMO_PCT2, q, 2) == OG_OK;
+    ctx_close(&ctx);
+    if (!ok) return 0;
+    for (unsigned i = 0; i < 9; i++) t->raw[i] = (uint16_t)(b[at[i]] | b[at[i] + 1u] << 8);
+    t->pct = p[0] | p[1] << 8;
+    t->sensor = thermo_half(t->raw[3]);
+    t->batt = thermo_half(t->raw[7]);
+    t->body = THERMO_NONE;
+    for (unsigned i = 0; i < 4; i++) {
+        const int c = thermo_adc(t->raw[body[i]]);
+        if (c == THERMO_NONE) return -1;
+        if (c > t->body) t->body = c;
+    }
+    const int other = thermo_adc(t->raw[2]), apart = other - t->sensor;
+    return other != THERMO_NONE && t->sensor != THERMO_NONE && apart <= 15 && apart >= -15 && t->pct >= 1 && t->pct <= 100 && !memcmp(p, q, 2) ? 1 : -1;
+}
+
+/* The two pictures of menus and symbols, found as show_osd_pill() finds them, but looked for each time. The camera paints one while it
+ * shows the other, and then the two places change over: the lower address goes first here, so that this is not taken for a change. */
+static int thermo_where(const struct og_im *im, int fd, uint64_t phys[2]) {
+    static const uint64_t slot[2] = { OG_GRM_SL0_OFF, OG_GRM_SL1_OFF };
+    uint64_t grm = 0, scr = 0;
+    phys[0] = phys[1] = 0;
+    if (im_read_u64(fd, im->libobj_base + OG_LIBOBJ_GRM_PTR_OFF, &grm) != 0 || grm < 0x10000ULL ||
+        im_read_u64(fd, grm + 0x08ULL, &scr) != 0 || scr < 0x10000ULL) return 0;
+    for (int i = 0; i < 2; i++) {
+        uint64_t sl = 0;
+        if (im_read_u64(fd, scr + slot[i], &sl) != 0 || sl < 0x10000ULL || im_read_u64(fd, sl + 0x18ULL, &phys[i]) != 0 ||
+            phys[i] < 0x400000000ULL || phys[i] >= 0x500000000ULL - OG_OSD_BYTES || (phys[i] & 63u)) phys[i] = 0;
+    }
+    if (phys[1] < phys[0]) { const uint64_t p = phys[0]; phys[0] = phys[1]; phys[1] = p; }
+    return phys[0] || phys[1];
+}
+
+struct strip {
+    int       n, same, fresh;                              /* pictures mapped; times that asking gave the same; pictures the new text is not in yet */
+    uint64_t  phys[2], seen[2];
+    void     *map[2];
+    size_t    len[2];
+    uint16_t *fb[2];
+    unsigned  paints;
+};
+static uint16_t g_strip[THERMO_H * THERMO_W];                                              /* the letters; 0 where the camera's picture stays */
+static uint16_t g_strip_is[2][THERMO_H * THERMO_W];                                        /* what this program has put in each picture */
+static uint16_t g_strip_under[2][THERMO_H * THERMO_W];                                     /* and what the camera had there */
+static uint16_t g_strip_row[THERMO_W] __attribute__((aligned(64)));
+
+/* White up to 40 degrees, yellow at 52, and from there towards orange. Red is only for the limit. */
+static uint16_t thermo_color(int degrees, int limit) {
+    if (limit && degrees >= limit) return THERMO_RED;
+    const int blue = degrees <= 40 ? 15 : degrees >= 52 ? 0 : (52 - degrees) * 15 / 12;
+    const int green = degrees <= 52 ? 15 : degrees >= 70 ? 7 : 15 - (degrees - 52) * 8 / 18;
+    return (uint16_t)(0xf00fu | (unsigned)green << 8 | (unsigned)blue << 4);
+}
+/* Whole degrees that do not go back and forth when the temperature is between two of them. */
+static int thermo_whole(int tenths, int shown) { return tenths >= shown * 10 - 5 && tenths < shown * 10 + 15 ? shown : tenths / 10; }
+
+static uint16_t *strip_at(const struct strip *s, int i, uint32_t y) { return s->fb[i] + (THERMO_Y + y) * OG_OSD_W + THERMO_X; }
+/* What the processor holds of the row goes, so that the next read brings what the camera has painted since. It loses nothing: what
+ * this program writes is written through at once, in strip_put(). */
+static const uint16_t *strip_get(const struct strip *s, int i, uint32_t y) {
+    const uint8_t *p = (const uint8_t *)strip_at(s, i, y);
+    for (uint32_t k = 0; k < THERMO_ROW; k += 64u) __asm__ volatile("dc civac, %0" :: "r"(p + k) : "memory");
+    __asm__ volatile("dsb sy" ::: "memory");
+    memcpy(g_strip_row, p, THERMO_ROW);
+    return g_strip_row;
+}
+/* Are the letters there? */
+static int strip_is_right(const struct strip *s, int i, int all) {
+    if (s->fresh >> i & 1) return 0;
+    for (uint32_t y = all ? 0 : THERMO_KEY; y < THERMO_H; y += all ? 1u : THERMO_LINE) {
+        const uint16_t *row = strip_get(s, i, y);
+        for (uint32_t x = 0; x < THERMO_W; x++)
+            if (g_strip[y * THERMO_W + x] && row[x] != g_strip[y * THERMO_W + x]) return 0;
+    }
+    return 1;
+}
+/* The letters go in, and where there were others before, what the camera had comes back. A point that is not as this program left it
+ * has been painted by the camera since: then that is what the camera has there. Only the points that change are written. */
+static void strip_put(struct strip *s, int i) {
+    for (uint32_t y = 0; y < THERMO_H; y++) {
+        const uint16_t *row = strip_get(s, i, y);
+        uint16_t *to = strip_at(s, i, y);
+        int wrote = 0;
+        for (uint32_t x = 0, k = y * THERMO_W; x < THERMO_W; x++, k++) {
+            if (!g_strip_is[i][k] || row[x] != g_strip_is[i][k]) g_strip_under[i][k] = row[x];
+            g_strip_is[i][k] = g_strip[k];
+            const uint16_t want = g_strip[k] ? g_strip[k] : g_strip_under[i][k];
+            if (row[x] != want) { to[x] = want; wrote = 1; }
+        }
+        if (wrote) dcache_clean_range(to, THERMO_ROW);
+    }
+    s->fresh &= ~(1 << i);
+}
+static void strip_line(uint32_t line, const char *text, uint16_t color) {
+    static const uint8_t degree[7] = { 0x0c, 0x12, 0x12, 0x0c, 0, 0, 0 };
+    for (uint32_t c = 0; text[c] && 2u + c * 12u + 11u <= THERMO_W; c++) {
+        const uint8_t *g = text[c] == '*' ? degree : font5x7_glyph(text[c]);
+        for (uint32_t y = 0; y < 14u; y++)
+            for (uint32_t x = 0; x < 10u; x++)
+                if (g[y / 2u] & (0x10u >> (x / 2u))) g_strip[(line * THERMO_LINE + 2u + y) * THERMO_W + 2u + c * 12u + x] = color;
+    }
+}
+/* The edge: every free point beside a letter. */
+static void strip_edge(void) {
+    for (uint32_t y = 0; y < THERMO_H; y++)
+        for (uint32_t x = 0; x < THERMO_W; x++) {
+            int near = 0;
+            if (g_strip[y * THERMO_W + x]) continue;
+            for (uint32_t v = y ? y - 1u : 0; v <= y + 1u && v < THERMO_H; v++)
+                for (uint32_t u = x ? x - 1u : 0; u <= x + 1u && u < THERMO_W; u++) near |= g_strip[v * THERMO_W + u] > THERMO_EDGE;
+            if (near) g_strip[y * THERMO_W + x] = THERMO_EDGE;
+        }
+}
+static void strip_unmap(struct strip *s) {
+    for (int i = 0; i < 2; i++) {
+        if (s->map[i]) munmap(s->map[i], s->len[i]);
+        s->map[i] = NULL;
+        s->fb[i] = NULL;
+        s->phys[i] = 0;
+    }
+    memset(g_strip_is, 0, sizeof(g_strip_is));
+    s->n = 0;
+}
+/* One look at the letters in both pictures: where they are not as they should be, the camera has painted since, and they go on top
+ * again. Before anything is written it is asked anew which mode the camera is in and where the pictures are. */
+static void strip_turn(struct strip *s, const struct og_im *im, int fd, unsigned turn, uint32_t mode) {
+    uint64_t phys[2];
+    uint32_t m = 0;
+    const int ask = turn % OG_THERMO_ASK == 0;
+    int wrong = 0;
+    for (int i = 0; i < 2; i++) if (s->fb[i] && !strip_is_right(s, i, turn % OG_THERMO_ALL == 0)) wrong |= 1 << i;
+    if (!ask && !wrong) return;
+    if (im_read_u32(fd, im->appfw_base + OG_APPFW_SYSMODE_OFF, &m) != 0 || m != mode) return;
+    const int known = thermo_where(im, fd, phys);
+    if (known && s->n == 2 && phys[0] == phys[1] && (phys[0] == s->phys[0] || phys[0] == s->phys[1])) {      /* read in the middle of changing over */
+        phys[0] = s->phys[0];
+        phys[1] = s->phys[1];
+    }
+    if (!known) { s->same = 0; return; }
+    if (!s->n || s->phys[0] != phys[0] || s->phys[1] != phys[1]) {       /* others than the ones it has: only when they stay */
+        if (phys[0] != s->seen[0] || phys[1] != s->seen[1]) { s->same = 0; s->seen[0] = phys[0]; s->seen[1] = phys[1]; return; }
+        if (ask && s->same < OG_THERMO_SAME) s->same++;
+        if (s->same < OG_THERMO_SAME) return;
+        strip_unmap(s);
+        const int mfd = open("/dev/mem", O_RDWR);
+        if (mfd < 0) return;
+        for (int i = 0; i < (phys[1] == phys[0] ? 1 : 2); i++) {
+            s->map[i] = map_osd_phys(mfd, phys[i], &s->fb[i], &s->len[i]);
+            if (s->map[i]) s->n++;
+        }
+        close(mfd);
+        s->phys[0] = phys[0];
+        s->phys[1] = phys[1];
+        wrong = 3;
+    }
+    for (int i = 0; i < 2; i++) if (s->fb[i] && wrong >> i & 1) { strip_put(s, i); s->paints++; }
+}
+/* Take them off, if the pictures are still the same two. */
+static void strip_off(struct strip *s, const struct og_im *im, int fd) {
+    uint64_t phys[2];
+    memset(g_strip, 0, sizeof(g_strip));
+    if (s->n && fd >= 0 && thermo_where(im, fd, phys) && phys[0] == s->phys[0] && phys[1] == s->phys[1])
+        for (int i = 0; i < 2; i++) if (s->fb[i]) strip_put(s, i);
+    strip_unmap(s);
+    s->same = 0;
+}
+
+struct thermo_log { FILE *fp; long long t0; unsigned looks; long long late; };
+static void thermo_note(struct thermo_log *l, uint32_t mode, int got, const struct thermo *t, const struct strip *s) {
+    struct stat st;
+    struct rusage u;
+    memset(&u, 0, sizeof(u));
+    (void)getrusage(RUSAGE_SELF, &u);
+    if (stat(OG_THERMO_PATH, &st) == 0 && st.st_size >= OG_THERMO_MAX) {
+        if (ftruncate(fileno(l->fp), 0) != 0) return;
+        rewind(l->fp);
+        fprintf(l->fp, "%s temperatures on the screen, begun again\n", OG_BODY_NAME);
+    }
+    fprintf(l->fp, "t=%lld mode=%u rc=%d raw=", now_ms() - l->t0, mode, got);
+    for (unsigned i = 0; i < 9; i++) fprintf(l->fp, "%s%u", i ? "," : "", t->raw[i]);
+    fprintf(l->fp, " pct=%d at=%llx,%llx paints=%u cpu_ms=%lld looks=%u late=%lld\n", t->pct, (unsigned long long)s->phys[0], (unsigned long long)s->phys[1],
+            s->paints, (long long)(u.ru_utime.tv_sec + u.ru_stime.tv_sec) * 1000LL + (u.ru_utime.tv_usec + u.ru_stime.tv_usec) / 1000, l->looks, l->late);
+    fflush(l->fp);
+    l->late = 0;
+}
+
+static volatile sig_atomic_t g_thermo_hidden = 0;
+static void thermo_hide(int sig) { (void)sig; g_thermo_hidden = !g_thermo_hidden; }
+static int run_thermo(int hidden) {
+    g_thermo_hidden = hidden;
+    signal(SIGUSR1, thermo_hide);                          /* before anything else: the program may send it at any time */
+    (void)prctl(PR_SET_PDEATHSIG, SIGTERM);                /* it goes when the program goes, however that ends */
+    (void)prctl(PR_SET_NAME, "og_temp");                   /* the name and the lock of the tool of its own, whose reader works for this one too */
+    const pid_t boss = getppid();
+    int blank = 0;
+    if (boss == 1) return 63;                              /* gone already */
+    (void)setsid();                                        /* outlive the service program that started it */
+    signal(SIGPIPE, SIG_IGN);
+    signal(SIGHUP, SIG_IGN);
+    signal(SIGINT, stop_signal);
+    signal(SIGTERM, stop_signal);
+    int lock = open(OG_THERMO_LOCK, O_WRONLY | O_CREAT, 0600);
+    if (lock < 0 || flock(lock, LOCK_EX | LOCK_NB) != 0) return OG_THERMO_BUSY;           /* held until this ends: its helper stops it by this pid */
+    char path[64];
+    int n = snprintf(path, sizeof(path), "%-10d\n", (int)getpid());
+    (void)!pwrite(lock, path, (size_t)n, 0);
+    FILE *fp = fopen(OG_THERMO_PATH, "w");
+    if (!fp) return 61;
+    struct timespec wall = { 0, 0 };
+    (void)clock_gettime(CLOCK_REALTIME, &wall);            /* the camera's clock, to match the lines with the clips */
+    fprintf(fp, "%s temperatures on the screen, euid=%u, clock=%lld\n", OG_BODY_NAME, (unsigned)geteuid(), (long long)wall.tv_sec);
+    static struct opened o;
+    static struct strip s;
+    struct thermo t = { 0 };
+    int ok = open_all(fp, &o) == OG_OK;
+    ctx_close(&o.ctx);                                     /* nothing is held between two readings */
+    const int first = ok ? thermo_read(&o, &t) : 0;
+    snprintf(path, sizeof(path), "/proc/%d/mem", o.im.pid);
+    int fd = first == 1 ? open(path, O_RDONLY) : -1;
+    fprintf(fp, "THERMO_START=%s\n", fd >= 0 ? "YES" : first < 0 ? "NO, what is there is not the table" : "NO");
+    fflush(fp);
+    if (fd < 0) { fclose(fp); return 62; }
+    const long long t0 = now_ms();
+    long long stable = t0, read_at = t0 - OG_THERMO_READ, noted = t0 - OG_THERMO_NOTE;
+    long long before = t0;
+    uint32_t mode = 0xffffffffu, reads = 0, bad = 0;
+    int have = 0, got = first, shown[2] = { THERMO_NONE, THERMO_NONE };
+    struct thermo_log l = { fp, t0, 0, 0 };
+    const char *why = "stopped";
+    for (unsigned turn = 0; !g_stop; turn++) {
+        const long long now = now_ms();
+        if (turn % 1000u == 0u && getppid() != boss) { why = "the program is gone"; break; }
+        if (now - t0 > OG_THERMO_MS) { why = "four hours"; break; }
+        uint32_t m = mode;
+        if ((!have || turn % OG_THERMO_ASK == 0) && im_read_u32(fd, o.im.appfw_base + OG_APPFW_SYSMODE_OFF, &m) != 0) {
+            fprintf(fp, "t=%lld camera application gone\n", now - t0);
+            fflush(fp);
+            strip_unmap(&s);
+            have = 0;
+            close(fd);
+            fd = -1;
+            while (fd < 0 && !g_stop && now_ms() - t0 <= OG_THERMO_MS) {      /* wait for the next one, as the resident program does */
+                nap(1000000);
+                memset(&o.im, 0, sizeof(o.im));
+                o.im.pid = find_im_pid();
+                if (o.im.pid <= 0 || find_im_maps(&o.im) != OG_OK) continue;
+                snprintf(path, sizeof(path), "/proc/%d/mem", o.im.pid);
+                fd = open(path, O_RDONLY);
+            }
+            if (fd < 0) break;
+            fprintf(fp, "t=%lld camera application: pid %d\n", now_ms() - t0, o.im.pid);
+            mode = 0xffffffffu;
+            continue;
+        }
+        if (m != mode) {                                   /* the camera makes its screens again: nothing is touched, and it is painted anew later */
+            if (have) thermo_note(&l, mode, got, &t, &s);  /* the last ones in the mode that is left: also if it was the heat that ended it */
+            fprintf(fp, "t=%lld mode=%u\n", now - t0, m);
+            fflush(fp);
+            strip_unmap(&s);
+            s.same = 0;
+            mode = m;
+            stable = now;
+            noted = now - OG_THERMO_NOTE;                  /* a line at once in the new mode */
+        }
+        const int awake = (m == OG_MODE_PHOTO || m == OG_MODE_MOVIE) && now - stable >= OG_THERMO_SETTLE;
+        if (!awake) {
+            have = 0;
+            nap(50000);
+            before = now_ms();
+            continue;
+        }
+        if (now - read_at >= OG_THERMO_READ) {
+            read_at = now;
+            reads++;
+            got = thermo_read(&o, &t);
+            if (got != 1) bad++;
+            const int now2[2] = { got == 1 ? thermo_whole(t.sensor, shown[0]) : THERMO_NONE, got == 1 ? thermo_whole(t.body, shown[1]) : THERMO_NONE };
+            if (blank) { have = 0; blank = g_thermo_hidden; }
+            if (!have || memcmp(now2, shown, sizeof(shown)) != 0) {
+                static const int limit[2] = { THERMO_OFF_SENSOR, THERMO_OFF_BODY };
+                memset(g_strip, 0, sizeof(g_strip));
+                for (unsigned i = 0; i < 2; i++) {
+                    char text[8];
+                    shown[i] = now2[i];
+                    if (shown[i] == THERMO_NONE) snprintf(text, sizeof(text), "%c --", "SC"[i]);
+                    else snprintf(text, sizeof(text), "%c %d*", "SC"[i], shown[i]);
+                    strip_line(i, text, shown[i] == THERMO_NONE ? THERMO_GREY : thermo_color(shown[i], limit[i]));
+                }
+                strip_edge();
+                s.fresh = 3;
+            }
+            have = 1;
+            if (now - noted >= OG_THERMO_NOTE || got != 1) { thermo_note(&l, m, got, &t, &s); noted = now; }
+        }
+        if (now - before > l.late && have) l.late = now - before;
+        before = now;
+        l.looks++;
+        if (g_thermo_hidden) {                             /* it goes on measuring and noting, and paints nothing */
+            if (s.n) strip_off(&s, &o.im, fd);
+            blank = 1;
+            nap(20000);
+            before = now_ms();
+            continue;
+        }
+        strip_turn(&s, &o.im, fd, turn, mode);
+        if (turn % 1000u == 0u) nap(OG_THERMO_EVERY); else usleep(OG_THERMO_EVERY);
+    }
+    strip_off(&s, &o.im, fd);
+    fprintf(fp, "t=%lld reads=%u bad=%u paints=%u\nTHERMO_DONE %s\n", now_ms() - t0, reads, bad, s.paints, why);
+    if (fd >= 0) close(fd);
+    fclose(fp);
+    return 0;
+}
+
+/* The temperatures on the screen are a second process of this same program, started from its copy in RAM: this one waits a tenth of a
+ * second between two looks, and works for seconds on end when it switches; the letters need a look every millisecond. Side by side is
+ * how both ran on the camera on 22-Dec-2026. They share nothing but the camera: each has its own messages and its own copy buffer. */
+static char    **g_env = NULL;             /* what this program was started with: the libraries are found with it */
+#define TEMPS_TRIES 5
+#define TEMPS_AGAIN 60000LL
+static pid_t     g_temps = 0;
+static int       g_temps_hidden = 0, g_temps_tries = 0, g_temps_busy = 0;
+static long long g_temps_at = 0, g_temps_since = 0;
+
+static void temps_end(void) {
+    if (g_temps <= 0) return;
+    (void)kill(g_temps, SIGTERM);
+    for (int t = 0; t < 100 && waitpid(g_temps, NULL, WNOHANG) == 0; t++) usleep(20000);
+    g_temps = 0;
+}
+/* Once a tick. Ended by itself: again in a minute, a few times; while the tool of its own is on the screen, every minute, and noted once.
+ * That it does not run is no trouble for open gate. */
+static void temps_look(int ready) {
+    int how = 0;
+    if (g_temps > 0 && waitpid(g_temps, &how, WNOHANG) == g_temps) {
+        const int busy = how == OG_THERMO_BUSY << 8;
+        if (!busy || !g_temps_busy) event("temperatures: ended, 0x%x", how);
+        g_temps_busy = busy;
+        g_temps = 0;
+        g_temps_at = now_ms() + TEMPS_AGAIN;
+        if (now_ms() - g_temps_since > TEMPS_AGAIN || busy) g_temps_tries = 0;       /* it did run, or could not yet: only the starts in vain are counted */
+    }
+    if (g_temps || !ready || g_temps_tries >= TEMPS_TRIES || now_ms() < g_temps_at) return;
+    g_temps_tries++;
+    g_temps_since = now_ms();
+    char *const args[] = { (char *)OG_RUN_PATH, (char *)"--thermo", (char *)(g_temps_hidden ? "hidden" : "shown"), NULL };
+    const int rc = posix_spawn(&g_temps, OG_RUN_PATH, NULL, NULL, args, g_env);
+    if (rc != 0) { g_temps = 0; g_temps_at = now_ms() + TEMPS_AGAIN; }
+    if (!g_temps_busy) event("temperatures: start %d, error %d, pid %d", g_temps_tries, rc, (int)g_temps);
+}
+/* The button of open gate, held for as long, but in movie mode, where it does nothing else: hides them, or shows them again. */
+static void temps_button(int movie, int down) {
+    static unsigned held = 0;
+    static int let_go = 0;
+    if (!movie) { held = 0; let_go = 0; return; }          /* a press that began in photo mode is not for this */
+    if (down <= 0) { held = 0; if (!down) let_go = 1; return; }       /* not read: neither let go nor held */
+    if (!let_go || ++held < OG_HOLD_TICKS) return;
+    held = 0;
+    let_go = 0;
+    g_temps_hidden = !g_temps_hidden;
+    if (g_temps > 0) (void)kill(g_temps, SIGUSR1);
+    event("temperatures: %s", g_temps_hidden ? "hidden" : "shown");
+}
 
 
 /*@CARD@*/
@@ -996,7 +1430,7 @@ static void say_result(struct og_libs *libs, struct og_im *im, int fd_im_ro, int
         snprintf(text, sizeof(text), (rc == OG_ERR_ROLLBACK_FAILED) ? OG_TEXT_BATT : (rc == OG_ERR_LEFT_HALF) ? OG_TEXT_BACK :
                  (rc == OG_ERR_IN_MOVIE) ? OG_TEXT_PHOTO : OG_TEXT_NO ": %d", -rc);
         tally_blink(libs, 5, 80, 80);
-        show_osd_pill(im, fd_im_ro, text, 0xf9e0u, 2500);
+        show_osd_pill(im, fd_im_ro, text, OG_BAD_COLOR, 2500);
     }
 }
 
@@ -1014,6 +1448,7 @@ static void remove_self(const char *why) {
 
 /* Asked to stop by the USB tools: the camera is up and well, so this was no failed start, however short. */
 static int leave(int rc) {
+    temps_end();
     if (!still_here()) return rc;
     if (!g_ram_test) og_clear_starts(&OG_CFG);
     if (g_rules.noted) og_clear_attempts(&OG_CFG);
@@ -1056,8 +1491,6 @@ static void say_handed(void) {
     event("handed down and closed: %d, scheduler %d, nice %d:%s", g_handed_n, g_handed_sched, g_handed_nice, g_handed);
 }
 
-#define OG_RUN_DIR   "/tmp_wbshd/og4224"
-#define OG_RUN_PATH  OG_RUN_DIR "/opengated"
 #define OG_RUN_MAX   (128 * 1024)
 static void run_from_ram(const char *how) {
     static char a[4096], b[4096];
@@ -1107,6 +1540,8 @@ int main(int argc, char **argv) {
     if (argc >= 2 && strcmp(argv[1], "--probe") == 0) return run_probe();
     if (argc >= 2 && strcmp(argv[1], "--defects") == 0) return run_defects();
 #endif
+    if (argc >= 3 && strcmp(argv[1], "--thermo") == 0) return run_thermo(strcmp(argv[2], "hidden") == 0);
+    g_env = argv + argc + 1;
     g_ram_test = (argc >= 2 && strcmp(argv[1], "--ram-test") == 0);
     int from_boot = (argc >= 2 && strcmp(argv[1], "--from-fserr") == 0);
     if (!g_ram_test && !from_boot) return 1;
@@ -1261,6 +1696,11 @@ int main(int argc, char **argv) {
 
         if (photo && tick % 20u == 0u && !g_rules.hold) find_key_addrs(fd_im_ro, &im);
         if (photo) in.key = read_toggle_pressed(fd_im_ro, &im);
+        static unsigned steady = 0;
+        steady = photo || movie ? steady + 1u : 0;
+        temps_look(from_ram && steady >= OG_SETTLE_TICKS && !g_rules.hold && !g_stop);
+        if (movie && tick % 20u == 0u) find_key_addrs(fd_im_ro, &im);
+        temps_button(movie, movie ? read_toggle_pressed(fd_im_ro, &im) : -1);
         in.late = now_ms() - key_seen > OG_LATE_MS;
         key_seen = now_ms();
         /* Every two seconds, and in the tick in which the button does its work: the card may have just gone in. After the button, and
@@ -1305,7 +1745,7 @@ int main(int argc, char **argv) {
         }
         if (what == OG_DO_WARN) {
             tally_blink(&libs, 3, 80, 80);
-            if (photo && g_rules.fails >= OG_FAILS_WARN) show_osd_pill(&im, fd_im_ro, OG_TEXT_BATT, 0xf9e0u, 2500);   /* it has tried by itself, and cannot */
+            if (photo && g_rules.fails >= OG_FAILS_WARN) show_osd_pill(&im, fd_im_ro, OG_TEXT_BATT, OG_BAD_COLOR, 2500);   /* it has tried by itself, and cannot */
         }
         if (what == OG_DO_APPLY && !still_here()) what = OG_DO_NOTHING;          /* it has gone: no open gate, and no note for it */
         if (what == OG_DO_RESTORE) (void)still_here();     /* gone: the factory state goes back all the same, with no note */

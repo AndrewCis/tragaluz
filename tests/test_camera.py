@@ -4,6 +4,7 @@
     .venv/Scripts/python.exe -X utf8 tests/test_camera.py"""
 from __future__ import annotations
 
+import array
 import gc
 import os
 import random
@@ -56,9 +57,12 @@ class Cam(E.World):
 
     def clean(self):
         assert self.untouched_elsewhere(), "something else in memory changed"
+        for _ in range(100 if self.temps() else 0):            # the temperatures are read once a second, in some milliseconds
+            if any(self.leaks().values()):
+                self.wait(.001)
         assert not any(self.leaks().values()), self.leaks()
-        for p in self.running():
-            assert not p.maps, "mapped memory left behind"
+        for p in self.everyone():
+            assert p.parent or not p.maps, "mapped memory left behind"
             kept = [f["path"] for f in p.fds.values() if f.get("handed")]
             assert not kept and not p.sched and not p.nice, f"still holds what its parent handed down: {kept} {p.sched} {p.nice}"
 
@@ -129,6 +133,221 @@ def ram_test(rate):
         w.battery_out()
         w.wait(5)
         assert w.state() == "factory" and not w.running()
+
+THERMO = "/tmp_wbshd/og_temp"
+
+AT = 56 * 640 + 448                                              # the corner of the letters, in points; two lines, 18 points apart
+
+
+def letters(*lines):
+    """Where every point of the thermometer goes, and its colour, drawn here and not by the program: {point: colour}."""
+    font, ink = {c: rows for rows, c in FONT.items()} | {"*": (0x0C, 0x12, 0x12, 0x0C, 0, 0, 0)}, {}
+    for n, text in enumerate(lines):
+        t = None if "-" in text[2:] else int(text[2:-1])
+        color = 0xCCCF if t is None else 0xF00F | (15 if t <= 52 else 7 if t >= 70 else 15 - (t - 52) * 8 // 18) << 8 | (15 if t <= 40 else 0 if t >= 52 else (52 - t) * 15 // 12) << 4
+        for c, ch in enumerate(text):
+            for y in range(14):
+                for x in range(10):
+                    if font[ch][y // 2] >> (4 - x // 2) & 1:
+                        ink[AT + (18 * n + 2 + y) * 640 + 2 + 12 * c + x] = color
+    edge = {k + d for k in ink for d in (-641, -640, -639, -1, 1, 639, 640, 641)} - set(ink)
+    return ink | dict.fromkeys(edge, 0x000D)
+
+
+def with_letters(picture, *lines):
+    """The camera's picture with the letters on top: nothing else of it is any different."""
+    out = array.array("H", picture)
+    for k, v in letters(*lines).items():
+        out[k] = v
+    return out.tobytes()
+
+
+def strip(w, i=0):
+    """What the thermometer shows, read from the points of one of the two pictures; None if it is not there whole."""
+    fb, font, out = array.array("H", bytes(w.fb[i][:])), FONT | {(0x0C, 0x12, 0x12, 0x0C, 0, 0, 0): "*"}, []
+    for n in range(2):
+        first = AT + (18 * n + 2) * 640 + 2
+        color = fb[first + 2]                                   # both S and C have ink there
+        out.append("".join(font.get(tuple(sum((fb[first + 12 * c + 1280 * y + 2 * x] == color) << (4 - x) for x in range(5)) for y in range(7)), "?")
+                           for c in range(6)).rstrip(" ?"))
+    if [x[:2] for x in out] != ["S ", "C "] or not all(re.fullmatch(r"-?\d+\*|--", x[2:]) for x in out):
+        return None
+    return " ".join(out) if all(fb[k] == v for k, v in letters(*out).items()) else None
+
+
+def temps_inside(rate):
+    """The temperatures inside the program: they come by themselves two seconds after it starts, beside open gate and its texts; held in movie
+    mode, the button of open gate hides them and brings them back, and touches nothing else; they end with the program, however that ends,
+    and leave the camera's picture; ended by themselves they are there again in a minute; they never write to the coprocessor."""
+    LOG = THERMO + "_watch.txt"
+    rnd = random.Random(3)
+
+    def paint(w):
+        for f in w.fb:
+            f[:] = rnd.randbytes(0x96000)
+        return [bytes(f[:]) for f in w.fb]
+
+    now = lambda w: [bytes(f[:]) for f in w.fb]
+    with Whole(rate) as w:
+        w.temperatures()
+        w.begin(on=False)
+        me, (t,) = w.running(), w.temps()
+        writes = set()
+        w.on_dma = lambda n, way, a: writes.add(w.dma_by) if way else None
+        assert len(me) == 1 and t.comm() == "og_temp" and "THERMO_START=YES" in w.text(LOG)
+        w.mode(E.PHOTO)
+        w.wait(3)
+        assert strip(w, 0) == strip(w, 1) == "S 55* C 58*", w.text(LOG)[-600:]
+        w.hold(2)
+        w.wait_for(lambda: w.state() == "open gate", 4)
+        w.wait_for(lambda: w.shown(), 3)
+        assert w.shown() == "OPEN GATE 4224" and strip(w) == "S 55* C 58*", "both texts at once"
+        w.mode(E.MOVIE)
+        w.wait(8)
+        had = paint(w)
+        w.wait(.1)
+        assert w.state() == "open gate" and strip(w) and now(w) == [with_letters(h, "S 55*", "C 58*") for h in had]
+        n, d, m = len(w.presses), len(w.dials), w.movie_writes
+        for short in (.3, 1.0):                                  # less than the time of open gate: nothing
+            w.hold(short)
+        w.wait(1)
+        assert strip(w) and "temperatures: hidden" not in w.text(EVENTS)
+        w.hold(2)
+        assert now(w) == had and w.temps() == [t], "hidden: the camera's picture, whole"
+        w.key(1)                                                 # held for ten seconds it is one press
+        w.wait(10)
+        w.key(0)
+        w.wait(2)
+        assert strip(w) == "S 55* C 58*" and w.said("temperatures: hidden") == w.said("temperatures: shown") == 1
+        w.hold(2)
+        w.temperatures(sensor=61.0, body=(63.4, 50.0, 66.2, 55.0))
+        w.mode(E.PHOTO)                                          # hidden they stay, in photo mode too, where the button is open gate's
+        w.wait(4)
+        had = paint(w)
+        w.wait(2)
+        assert now(w) == had
+        w.gate("factory")
+        assert "temperatures: shown" in w.text(EVENTS) and w.said("temperatures: ") == 4 and strip(w) is None, w.text(EVENTS)[-900:]
+        w.key(1)                                                 # begun in photo mode and held on in movie mode: it is for neither
+        w.wait(.4)
+        w.mode(E.MOVIE)
+        w.wait(4)
+        w.key(0)
+        w.wait(1)
+        assert w.said("temperatures: ") == 4 and strip(w) is None and w.state() == "factory"
+        w.tap(KEY_REC)                                           # while it records too
+        w.wait(2)
+        w.hold(2)
+        w.wait(2)
+        assert strip(w) == "S 61* C 66*" and w.state() == "factory" and [p for p in w.running()] == me
+        w.tap(KEY_REC)
+        assert len(w.presses) == n and len(w.dials) >= d and w.movie_writes == m and THERMO not in w.files
+        t.pending = 9                                            # it ends by itself: a minute later there is another, still hidden if it was
+        w.hold(2)
+        w.wait(4)
+        assert w.temps() == [] and w.said("temperatures: ended") == 1
+        had = paint(w)
+        w.wait(62)
+        t, = w.temps()
+        assert t.alive and now(w) == had and strip(w) is None and t.argv[1:] == ["--thermo", "hidden"], t.argv
+        w.hold(2)
+        w.wait(2)
+        assert strip(w) == "S 61* C 66*"
+        w.mode(E.PHOTO)
+        w.wait(4)
+        w.gate("open gate")
+        w.power_switch(E.PHOTO, 1, 5)                            # the switch: the same process goes on, and open gate is at factory
+        w.wait(6)
+        assert strip(w) and w.temps() == [t] and w.running() == me
+        w.gate("open gate")
+        assert writes and "og_temp" not in writes and w.flash_log == []
+        w.gate("factory")
+        w.clean()
+    for how in (15, 9):                                          # the program is asked to stop, or is ended at once: nothing of this is left
+        with Whole(rate) as w:
+            w.temperatures()
+            w.begin(on=False)
+            w.mode(E.PHOTO)
+            had = paint(w)
+            w.wait(3)
+            assert strip(w)
+            w.running()[0].pending = how
+            w.wait(1.5)
+            assert not w.everyone() and now(w) == had and "THERMO_DONE stopped" in w.text(LOG), w.text(LOG)[-400:]
+            assert w.leaks() == {"messages": 0, "ids": 0, "copy buffers": 0}, w.leaks()
+    with Whole(rate) as w:                                       # another start of the program: the first takes its own with it, and there is one again
+        w.temperatures()
+        w.begin(on=False)
+        a = w.everyone()
+        r = w.usb(so(rate, "ramtest"))
+        assert "OUTCOME: RAMTEST_LAUNCHED" in r and "!!" not in r, r
+        w.mode(E.PHOTO)
+        w.wait(6)
+        assert len(a) == len(w.everyone()) == 2 and not set(a) & set(w.everyone()) and strip(w)
+    with Whole(rate) as w:                                       # this camera's table is somewhere else, or it does not start: open gate works the same
+        w.begin()
+        w.wait(400)
+        assert w.said("temperatures: start") == w.said("temperatures: ended, 0x3e00") == 5 and w.temps() == []
+        w.mode(E.MOVIE)
+        w.wait(8)
+        w.hold(2)
+        assert w.state() == "open gate" and len(w.running()) == 1
+        w.mode(E.PHOTO)
+        w.wait(4)
+        w.gate("factory")
+        w.clean()
+    with Whole(rate) as w:
+        w.temperatures()
+        real = E.Process.c_posix_spawn
+        try:
+            E.Process.c_posix_spawn = lambda self, a, b, c, d, e, f: 12
+            w.begin()
+            w.wait(330)
+        finally:
+            E.Process.c_posix_spawn = real
+        assert w.said("temperatures: start") == w.said(", error 12,") == 5 and w.temps() == [] and w.state() == "open gate"
+        w.gate("factory")
+        w.clean()
+
+
+def thermometer_turns(way):
+    """The camera paints one of its two pictures while it shows the other, and then they change over: the letters have to be in the one that
+    is shown. On the camera they blinked: every change-over was taken for new screens, and for 20 ms nothing was painted. 'way' is how
+    the camera changes them over, which is not known: the two places of its table, or the address inside each."""
+    rnd = random.Random(way)
+    way, inside = way % 2, way > 1
+    with Cam("c300" if inside else "r300") as w:                # the ones of the program, or the tool of its own
+        w.temperatures()
+        w.usb(so("c300", "ramtest") if inside else so("r300", "thermo"), raw=True)
+        w.wait(3)
+        w.mode(E.MOVIE)
+        w.wait(3)
+        assert len(w.temps()) == inside
+        assert strip(w, 0) == strip(w, 1) == "S 55* C 58*"
+        want = letters("S 55*", "C 58*").items()                # point by point: a point of the camera's in the same colour beside them is no matter
+        q = lambda a, v: w.im_put(a, struct.pack("<Q", v))
+        shown, gone, looks, longest = 0, 0, 0, 0
+        for n in range(150):
+            back, run = 1 - shown, 0
+            w.fb[back][:] = rnd.randbytes(0x96000)
+            w.wait(rnd.uniform(0, .008))                        # it shows the new picture some milliseconds after painting it
+            one, two = (SCREENS if way else PLACES)[shown], (SCREENS if way else PLACES)[back]
+            q(E.SL0 + 0x18 if way else E.SCR + 0x68, two)
+            if n % 3 == 0:                                      # read in between, both places say the same picture
+                w.wait(.0005)
+            q(E.SL1 + 0x18 if way else E.SCR + 0x70, one)
+            shown = back
+            for _ in range(rnd.choice((15, 33, 90))):
+                looks += 1
+                fb = array.array("H", bytes(w.fb[shown][:]))
+                run = 0 if all(fb[k] == v for k, v in want) else run + 1
+                gone += run > 0
+                longest = max(longest, run)
+                w.wait(.001)
+        assert longest <= 2 and gone / looks < .02, f"without letters {gone} of {looks} ms, {longest} in a row"
+        return gone / looks, longest
+
+SCREENS, PLACES = (E.FB0, E.FB1), (E.SL0, E.SL1)
 
 
 def another_camera_is_refused(rate):
@@ -272,7 +491,7 @@ def turned_while_it_clears(rate):
             assert w.state() == "open gate"
             w.power_switch(E.PHOTO, 2, 2)
             p, = w.running()
-            w.on_dma = lambda *_: w.sleep(p, 1360)             # a copy takes 1.4 ms on the camera
+            w.on_dma = lambda *_: w.sleep(w.copier, 1360)             # a copy takes 1.4 ms on the camera
             w.wait(3.1)
             n = len(w.leds)
             w.mode(E.MOVIE)
@@ -422,9 +641,7 @@ def random_use(job):
         on = {"faults": faulty}
 
         def dma(*_):
-            for p in w.running():
-                w.sleep(p, 1360)
-                break
+            w.sleep(w.copier, 1360)
             return not (on["faults"] and rnd.random() < 1 / 1500)
 
         def read(a, n):
@@ -1290,21 +1507,26 @@ def by_photo(rate):
             w.clean()
 
 
-def random_rates(seed, start=None, end=None):
+def random_rates_with_temps(seed):
+    """The same with the temperatures of the program on the screen all the while, hidden and shown again when the button is held in movie mode:
+    neither gets in the other's way, and they never write to the coprocessor."""
+    random_rates(seed, temps=True)
+
+
+def random_rates(seed, temps=False):
     """Any use of the rates, the dial, the button, the recording button, the cable and the power switch, with copies that fail now and then. The
     encoder side is never written once the recording button was down in the new mode; in the end either picture is whole and the button works."""
     rnd = random.Random(seed)
     with Whole("c300") as w:
+        if temps:
+            w.temperatures()
         w.begin()
         story, on = [], {"faults": seed % 3 == 0}
-        beside = start(w) if start else None                    # another program at the same time, that only reads
+        assert len(w.temps()) == temps
 
         def dma(_n, way, _a):
-            assert not (way and beside and w.dma_by == beside.name)
-            for p in w.running():
-                if p.name == w.dma_by or not beside:
-                    w.sleep(p, 1360)
-                    break
+            assert not (way and w.dma_by == "og_temp")
+            w.sleep(w.copier, 1360)
             return not (on["faults"] and rnd.random() < 1 / 1500)
         w.on_dma = dma
         for _ in range(30):
@@ -1345,8 +1567,12 @@ def random_rates(seed, start=None, end=None):
         w.hold(2)
         w.wait(20)
         assert w.state() == ("open gate" if was != "open gate" else "factory") or only_the_raw_buffer(w), (was, w.state(), story, w.text(EVENTS)[-900:])
-        if end:
-            end(w, beside)
+        if temps:                                               # on the screen, unless the last long press in movie mode hid them
+            hidden = w.said("temperatures: hidden") > w.said("temperatures: shown")
+            for f in w.fb:                                      # the camera paints its picture anew at every change of mode; the simulated one does not
+                f[:] = rnd.randbytes(0x96000)
+            w.wait(1.2)
+            assert len(w.temps()) == 1 and (strip(w) is None if hidden else (strip(w) or "").startswith("S 55*")), (hidden, story, w.text(EVENTS)[-900:], w.text(THERMO + "_watch.txt")[-900:])
         assert len(w.running()) == 1 and w.off_writes <= 7 and w.flash_log == [], story
         w.clean()
 
@@ -1368,10 +1594,14 @@ def call(name, arg):
 def main():
     t0, bad, jobs = time.time(), 0, {}
     with ProcessPoolExecutor(max(1, int(os.environ.get("OG_TEST_WORKERS", "4")))) as ex:
-        for f in (ram_test, another_camera_is_refused, power_switch, switch_and_blind, crash_of_the_application, turned_while_it_clears, button_not_readable, planes_stay_in_use, a_press_is_one_press, ram_test_looks_only, half_press_within, aside_and_back, aside_from_photo, aside_record_first, back_from_sq_whole, by_photo):
+        for f in (ram_test, another_camera_is_refused, power_switch, switch_and_blind, crash_of_the_application, turned_while_it_clears, button_not_readable, planes_stay_in_use, a_press_is_one_press, ram_test_looks_only, half_press_within, aside_and_back, aside_from_photo, aside_record_first, back_from_sq_whole, by_photo, temps_inside):
             jobs[ex.submit(call, f.__name__, "c300")] = f.__name__
         for seed in range(60):
             jobs[ex.submit(call, "random_rates", seed)] = "random_rates"
+        for seed in range(100, 140):
+            jobs[ex.submit(call, "random_rates_with_temps", seed)] = "random_rates_with_temps"
+        for way in (2, 3):
+            jobs[ex.submit(call, "thermometer_turns", way)] = "thermometer_turns"
         for at in range(5, 7000, 350):
             for on in (1, 0):
                 for what in ("dma", "movie", "sq", "switch"):

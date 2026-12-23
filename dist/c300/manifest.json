@@ -1,17 +1,17 @@
 {
  "picture": "4224x2816 24-60p, 16:9 otherwise",
  "body": "ZV-E1 2.02",
- "program_sha256": "60b90143694f3350d616f8b4a73c2337de275a3fb55b11782da3e2be51d60c2a",
+ "program_sha256": "7854e59942b7abd830ba1833040f472a943c71c5eb4a32779b9244ba13fd21a4",
  "helpers": {
   "compat": {
    "file": "libJit_og4224_compat.so",
-   "bytes": 43848,
-   "sha256": "96f74ccff9a34efee22b187a83366fff40dd29dfa514d3277d1ae0aa3c4c8635"
+   "bytes": 48888,
+   "sha256": "0b5f7944b84e8e409d4a96b401bd9431b8aef71a698e5e90fbfdb128478b83e8"
   },
   "ramtest": {
    "file": "libJit_og4224_ramtest.so",
-   "bytes": 42280,
-   "sha256": "cc48e9dcabc1998a1ba62f6a703fde913c165c2535ade9e05646e6e3bb71b2c4"
+   "bytes": 47176,
+   "sha256": "e6328c3629b4ae2d4f83d058941e02f0bfaee055366a342333e90b7069055757"
   },
   "status": {
    "file": "libJit_og4224_status.so",

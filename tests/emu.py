@@ -320,17 +320,23 @@ class World:
 
     def temperatures(self, sensor=55.5, body=(57.5, 41.6, 58.1, 47.8), batt=43.0, pct=92):
         """The table of sensors where this camera has it (the author's notes), in the live memory and in what a restart brings back."""
-        import temperatura as T
         half = lambda c: int((c + 20) * 2)
-        adc = lambda c: min(range(100, 941), key=lambda a: abs(T.termistor(a) - c))
+        adc = lambda c: min(range(100, 941), key=lambda a: abs(thermistor(a) - c))
         for m in (self.mem, self.stock):
             put = lambda at, v: m[H.CP].__setitem__(slice(at, at + 2), int(v).to_bytes(2, "little"))
             for at, v in ((0x011BC870, adc(body[0])), (0x011BC87A, adc(body[1])), (0x011BC884, adc(sensor)), (0x011BC886, half(sensor)), (0x011BC898, 789),
                           (0x011BC8AC, adc(body[2])), (0x011BC8C0, adc(body[3])), (0x011BC8CC, half(batt)), (0x011BC75C, pct), (0x011BC7BC, pct)):
                 put(at, v)
 
-    def running(self):
+    def everyone(self):
         return [t for t in self.tasks[1:] if t.alive]
+
+    def running(self):
+        """Without the second process of a program, the temperatures on the screen: temps() is that one."""
+        return [t for t in self.everyone() if not t.parent]
+
+    def temps(self):
+        return [t for t in self.everyone() if t.parent]
 
     def text(self, path):
         return bytes(self.files.get(path, b"")).decode()
@@ -362,6 +368,18 @@ def host_address(m) -> int:
     return C.addressof(C.c_char.from_buffer(m))
 
 
+THERMISTOR = (1312, 1136, 1008, 908, 825, 752, 688, 630, 576, 525, 476, 429, 383, 338, 292, 245, 197, 146, 90, 29, -43, -133)
+
+
+def thermistor(reading):
+    """Degrees of a reading of 100 to 940, with OpenGate Studio's table."""
+    i, r = divmod(reading - 100, 40)
+    return (THERMISTOR[i] + int((THERMISTOR[min(i + 1, 21)] - THERMISTOR[i]) * r / 40)) / 10
+
+
+GONE = object()                                                  # whose end the parent has been told
+
+
 class Process(Task):
     def __init__(self, world, path, data, argv, library=False, handed=None):
         super().__init__(world, path)
@@ -374,6 +392,7 @@ class Process(Task):
         self.next_fd = max([3, *self.fds])
         self.exit_code = None
         self.dlopened = False
+        self.parent, self.dies_with_it, self.called = None, 0, None
         self.thread = threading.Thread(target=self._thread, daemon=True)
         self.wake = world.now + 1
         self.thread.start()
@@ -399,6 +418,9 @@ class Process(Task):
             was, self.alive = self.alive, False
             for fd in list(self.fds):
                 self._close(fd)
+            for t in self.w.everyone():                        # what the kernel does when the parent of a process ends
+                if t.parent is self:
+                    t.pending = t.dies_with_it or t.pending
             if was and not self.w.over:
                 try:
                     self.w._next(self)
@@ -569,7 +591,7 @@ class Process(Task):
                 r = self.c_munmap(a[0], a[1])
             elif nr == 129:
                 assert a[1] == 15
-                t = next((t for t in w.running() if t.c_getpid() == a[0]), None)
+                t = next((t for t in w.everyone() if t.c_getpid() == a[0]), None)
                 if t:
                     t.pending = 15
                 r = 0 if t else -3
@@ -719,9 +741,9 @@ class Process(Task):
         if p in ("/proc/1/comm", "/proc/77/comm"):
             return "init\n"
         m = re.fullmatch(r"/proc/(\d+)/comm", p)
-        t = m and next((t for t in w.running() if t.c_getpid() == int(m.group(1))), None)
+        t = m and next((t for t in w.everyone() if t.c_getpid() == int(m.group(1))), None)
         if t:
-            return t.name.rsplit("/", 1)[-1][:15] + "\n"
+            return t.comm() + "\n"
         if p == f"/proc/{w.im_pid}/maps":
             return "".join(f"{b:x}-{b + 0x100000:x} r-xp 00000000 1f:0f 99 /usr/lib/{n}\n{b + 0x100000:x}-{b + 0x200000:x} rw-p 00100000 1f:0f 99 /usr/lib/{n}\n"
                            for b, n in ((LIBMPR, "libmpr.so"), (APPFW, "appFw.so"), (LIBOBJ, "libObj.so")))
@@ -791,7 +813,7 @@ class Process(Task):
 
     def _readlink(self, p, out, n):
         m = re.fullmatch(r"/proc/(self|\d+)/fd/(\d+)", p)
-        who = self if m.group(1) == "self" else next((t for t in self.w.running() if t.c_getpid() == int(m.group(1))), None)
+        who = self if m.group(1) == "self" else next((t for t in self.w.everyone() if t.c_getpid() == int(m.group(1))), None)
         fds = who.fds if who else {}
         fd = int(m.group(2))
         if fd not in fds:
@@ -899,6 +921,17 @@ class Process(Task):
             return 0
 
     c_fclose = c_close
+
+    def c_fileno(self, fp):
+        return fp
+
+    def c_ftruncate(self, fd, n):
+        assert n == 0 and not self.fds[fd]["path"].startswith("/setting")
+        self.fds[fd]["data"][:] = b""
+        return 0
+
+    def c_rewind(self, fp):
+        self.fds[fp]["pos"] = 0
 
     def c_fflush(self, fp):
         return 0
@@ -1068,6 +1101,51 @@ class Process(Task):
     def c_fork(self):
         return 0                                               # goes on as the child
 
+    def comm(self):
+        return self.called or self.name.rsplit("/", 1)[-1][:15]
+
+    def c_posix_spawn(self, pid, p, actions, attr, argv, _env):
+        path, args = self.s(p), []
+        assert not actions and not attr
+        while (a := struct.unpack("<Q", self.rd(argv + 8 * len(args), 8))[0]):
+            args.append(self.s(a))
+        if path not in self.w.files or self.w.exec_fails:
+            return ENOENT
+        t = self.w.spawn(path, *args[1:], handed={n: dict(f, handed=True) for n, f in self.fds.items()})
+        t.parent, t.sched, t.nice = self, self.sched, self.nice
+        self.wr(pid, struct.pack("<i", t.c_getpid()))
+        return 0
+
+    def c_prctl(self, what, v, *_):
+        if what == 1:                                          # PR_SET_PDEATHSIG
+            self.dies_with_it = v
+        else:
+            assert what == 15                                  # PR_SET_NAME
+            self.called = self.s(v)[:15]
+        return 0
+
+    def c_getppid(self):
+        return self.parent.c_getpid() if self.parent and self.parent.alive else 1
+
+    def c_waitpid(self, pid, how, options):
+        assert options == 1                                    # WNOHANG
+        t = next((t for t in self.w.tasks[1:] if t.parent is self and t.c_getpid() == pid), None)
+        if not t:
+            raise Err(10)                                      # ECHILD
+        if t.alive:
+            return 0
+        if how:
+            self.wr(how, struct.pack("<i", ((t.exit_code or 0) & 255) << 8))
+        t.parent = GONE
+        return pid
+
+    def c_kill(self, pid, n):
+        t = next((t for t in self.w.everyone() if t.c_getpid() == pid), None)
+        if not t:
+            raise Err(3)                                       # ESRCH
+        t.pending = n
+        return 0
+
     def c_setsid(self):
         return 1
 
@@ -1145,8 +1223,8 @@ class Process(Task):
         assert m, cmd
         if not w.busybox:
             return 127 << 8
-        for p in w.running():
-            if p.name.rsplit("/", 1)[-1] == "opengated":       # by its name, wherever it runs from
+        for p in w.everyone():
+            if p.comm() == "opengated":                        # by its name, wherever it runs from
                 p.pending = 15
         return 0
 
@@ -1254,7 +1332,7 @@ class Process(Task):
         w.dma_size = size
         w.now += 40
         w.dma += 1
-        w.dma_by = self.name                                    # which program made this copy
+        w.copier, w.dma_by = self, self.called or self.name     # which program makes this copy
         if w.on_dma and w.on_dma(w.dma, way, dst if way else src) is False:
             return -1
         if way == 0:
