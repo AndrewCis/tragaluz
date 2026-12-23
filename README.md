@@ -40,7 +40,7 @@ It also gives a half press of the shutter button by itself when you go from phot
 
 ## What has been tested, and what has not
 
-**Everything runs from RAM, and everything in this table was done that way on a real ZV-E1, from 18 to 22 December 2026.** Only the last change has not been on a camera yet: see below the table. One owner, one camera. The program grew during those days, so not every row was repeated with the latest version. The clips were decoded from start to end: no errors, no bands, no repeated frames.
+**Everything runs from RAM, and everything in this table was done that way on a real ZV-E1, from 18 to 23 December 2026.** One owner, one camera. The program grew during those days, so not every row was repeated with the latest version. The clips were decoded from start to end: no errors, no bands. The only repeated frames were at 59.94p with the shutter slower than 1/60.
 
 | On a real camera | |
 |---|---|
@@ -54,9 +54,8 @@ It also gives a half press of the shutter button by itself when you go from phot
 | Hot pixels | 0 fixed ones in the 8 clips checked at ISO 640 |
 | Switching the camera off with open gate on | It comes back in stock 16:9, and C1 works again |
 | Camera switched off with the program loaded | Two times: 5 hours, and a night of about 11 hours |
-| The two temperatures on the screen | Yes, as a separate program next to this one, with open gate on. In 36 minutes of readings, up to 61.5 °C in the sensor and 65.7 °C in the body, and the camera did not shut down |
-
-**The last change, not on a camera yet:** those temperatures are now inside the program. Two things have only been seen on the computer: that they start by themselves, and that C1 hides them in movie mode. Open gate itself did not change. If you want the version from before, the one that was on the camera, it is [here](https://github.com/AndrewCis/tragaluz/tree/7e44efb231cb).
+| The version of 22 December, in use and switched off in between | Still running after 10 hours 24 minutes, no failure in its log |
+| The two temperatures on the screen | Yes. Inside this program since 23 December: they start by themselves, C1 hides and shows them in movie mode, and they are not in the clips. Before, as a separate program, in 36 minutes of readings, up to 61.5 °C in the sensor and 65.7 °C in the body, and the camera did not shut down |
 
 | Not tested, or not working | |
 |---|---|
