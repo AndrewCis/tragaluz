@@ -513,7 +513,7 @@ def cases(lib):
 
 
 def main():
-    lib = C.CDLL(str(H.build_dll("rules", ["src/og_rules.c", "src/og_safety.c"], "c300", ["-include", str(H.ROOT / "tests/shim_posix.h")])))
+    lib = C.CDLL(str(H.build_dll("rules", ["src/og_rules.c", "src/og_safety.c"], "t300", ["-include", str(H.ROOT / "tests/shim_posix.h")])))
     lib.og_rules_init.argtypes = [C.c_void_p, C.c_void_p, C.c_int]
     n = 0
     for f in cases(lib):

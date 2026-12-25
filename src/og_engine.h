@@ -81,14 +81,20 @@ int og_engine_run(const struct og_io *io, int on, struct og_report *r);
 /* 1: a part of open gate in the coprocessor's memory is factory again. 0: it is all there. -1: not known. Reads a few places of every step. */
 int og_engine_gone(const struct og_io *io);
 
-/* What every rate shares and is changed as data: the encoder and MP4 side, and the focus frames of the rear screen. The sensor side is not in
- * it: each of its places belongs to one mode of the sensor. Nor are the size of the 4K picture and the screen's fit: the coprocessor asks for
- * them while it changes mode, too early for this, and code of ours answers by the mode there (og_by_mode.s). With open gate on, the encoder
- * side is wrong for a sensor in a mode of its own (4K at 119.88p, HD). on = 0 sets it aside, at the factory's bytes; on = 1 puts it there again. Unlike
- * og_engine_run it is meant for movie mode, before anything is recorded: io->in_movie has to answer 1 if the mode it began in is left.
- * After a failure every place that this run touched goes back to what it was. */
-int og_engine_aside(const struct og_io *io, int on, struct og_report *r);
-int og_engine_is_aside(void);        /* 1: they are at factory while the rest of open gate is on */
+
+/* The version that has them all (tools/gen_all.py, the author's notes). Two things in it change with open gate on:
+ *   file: the form of the encoder side. As the one above, it is changed in the middle of movie mode, before anything is recorded.
+ *   fast: 1 if the sensor's modes of 100 and 120 are ours, with what goes with them: in NTSC, also the clocks. Only in photo mode.
+ * -1: a mixture, after a change that was cut short. The next change, or a put back, completes it. */
+enum { OG_FILE_FACTORY = 0, OG_FILE_4224 = 1, OG_FILE_2560 = 2 };
+enum { OG_NTSC = 0, OG_PAL = 1 };
+int og_engine_region(const struct og_io *io);        /* what the camera is set to, by its stored records. -1: neither, or not read */
+void og_engine_want(int fast, int file);             /* what the next apply leaves. To be called only while the memory is at factory */
+int og_engine_fast(void);
+int og_engine_file(void);
+/* From what there is to this. io->in_movie has to answer 1 if the mode it began in is left. After a failure every place that this run touched goes back
+ * to what it was. */
+int og_engine_sets(const struct og_io *io, int fast, int file, struct og_report *r);
 
 /* Counts the memory manager's planes. Reads only. */
 int og_engine_planes(const struct og_io *io, struct og_planes *p);

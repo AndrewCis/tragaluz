@@ -20,7 +20,7 @@ import struct
 import threading
 
 from elftools.elf.elffile import ELFFile
-from unicorn import UC_ARCH_ARM64, UC_HOOK_CODE, UC_HOOK_INTR, UC_MODE_ARM, UC_PROT_ALL, Uc
+from unicorn import UC_ARCH_ARM64, UC_HOOK_CODE, UC_HOOK_INSN, UC_HOOK_INTR, UC_MODE_ARM, UC_PROT_ALL, Uc
 from unicorn import arm64_const as A
 
 import host as H
@@ -35,6 +35,7 @@ FB_BYTES = 640 * 480 * 2
 KLOG = 0x400040000
 OFF, STARTING, PHOTO, MOVIE, USB, SQ = 0, 1, 2, 3, 4, 7       # read on the camera on 18-Dec-2026. S&Q is 3 there too; 7 stands for a value nobody has seen
 SENSOR = 0x017F2224                                            # the sensor's mode now, in the coprocessor
+CLOCK = 0x011F573C                                             # the number of the rate now, and the one asked for
 ENOENT, EIO, EACCES, EEXIST, EROFS = 2, 5, 13, 17, 30
 X = [getattr(A, f"UC_ARM64_REG_X{i}") for i in range(31)]
 SP, LR = A.UC_ARM64_REG_SP, X[30]
@@ -68,10 +69,11 @@ class Task:
 class World:
     """The camera, switched on, with a battery and a card in it."""
 
-    def __init__(self, rate="c300", *, card=True):
+    def __init__(self, rate="t300", *, card=True, pal=False):
         self.now, self.tasks, self.over, self.errors = 0, [], False, []
         self.rate = rate
-        self.stock, self.new = H.image(rate)
+        self.pal = pal                                         # what it is set to. Only t300 asks
+        self.stock, self.new = H.image(rate, pal)
         self.mem = {H.CP: bytearray(self.stock[H.CP]), H.AV: mmap.mmap(-1, H.SIZES[H.AV]), H.LM: bytearray(self.stock[H.LM])}
         self.mem[H.AV][:] = bytes(self.stock[H.AV])
         self.dmm = mmap.mmap(-1, 0x10000)
@@ -88,6 +90,9 @@ class World:
         self.listings = 0                                      # listings of /setting read
         self.listing_fails = False                             # /setting cannot be listed
         self.flash_log: list[str] = []
+        self.usr = UsrDisk(self)
+        self.room = 64 << 20                                   # free on the RAM disk
+        self.special: dict[str, bytes] = {}                    # what a test says of a path that is not a file on the flash
         self.usr_rw = False
         self.setting_ro = False                               # the kernel closed /setting after finding something wrong in it
         self.setting_free = 377                               # free clusters of 16 KB on /setting, as read from the camera; None: the kernel does not say
@@ -97,6 +102,7 @@ class World:
         self.next_id, self.boot_base = 0x5000, 0
         self.dma = 0
         self.on_dma = self.on_flash = self.on_press = None
+        self.kernel_log, self.kernel_log_opens = [], True
         self.page_reads = False
         self.presses = []                                      # half presses asked for by message: when, down or up, and by whom
         self.press_us = 25000                                  # until the application has one in its table (21 to 31 ms on the camera on 22-Dec)
@@ -195,14 +201,20 @@ class World:
         q(SL1 + 0x18, FB1)
         self.mode(PHOTO)
 
-    def sensor(self, mode):
-        """The sensor's own mode, high byte first, as on the camera (the author's notes). It is not a place of the program's."""
+    def sensor(self, mode, clock=None):
+        """The sensor's own mode, high byte first, as on the camera (the author's notes). It is not a place of the program's. In t300, which asks for it, also
+        the number of the rate of the clocks: in photo mode, that of the viewfinder."""
         for m in (self.mem, self.stock, self.new):
             m[H.CP][SENSOR:SENSOR + 2] = struct.pack(">H", mode)
+        if self.rate in H.ALL:
+            fast = mode & ~0x2002 == 0x7E0
+            clock = clock if clock is not None else (9 if self.pal else 4) if fast else 3 if mode & ~0x2000 == 0x8C0 else 6 if self.pal else 0
+            for m in (self.mem, self.stock, self.new):
+                m[H.CP][CLOCK:CLOCK + 8] = struct.pack("<2I", clock, clock)
 
     def mode(self, v):
         self.sysmode = v
-        if self.rate == "c300":                                  # the one version that goes by it at every step
+        if self.rate in H.ASIDE:                               # the versions that go by it at every step
             self.sensor({PHOTO: 0x5020, MOVIE: self.movie_sensor, SQ: 0x820}.get(v, 1))
         for m in (self.mem, self.stock, self.new):               # the planes for filming are in use
             m[H.CP][H.PARENT_FILM + 2] = v in (MOVIE, SQ)
@@ -269,7 +281,7 @@ class World:
 
     def bluetooth(self):
         """The camera runs startBTCore.sh when Bluetooth starts."""
-        line = re.search(rb"case `busybox md5sum<\$P` in ([0-9a-f]+)\*\)exec \$P --from-fserr;;", self.files["/usr/bin/startBTCore.sh"])
+        line = re.search(rb"case `busybox md5sum<\$P` in ([0-9a-f]+)\*\)exec \$P --from-fserr;esac", self.files["/usr/bin/startBTCore.sh"])
         studio = b"/setting/opengated --from-fserr" in self.files["/usr/bin/startBTCore.sh"] and "/setting/opengated" in self.files       # its line does not look
         if studio or line and hashlib.md5(self.files.get("/setting/opengated", b"")).hexdigest().encode().startswith(line[1]):      # tests/test_start_line.py runs the line itself
             self.spawn("/setting/opengated", "--from-fserr", handed={10: {"path": "/usr/bin/startBTCore.sh", "handed": True}})
@@ -297,6 +309,9 @@ class World:
         at = lambda want, cave: [bytes(self.mem[d][a:a + len(o)]) == bytes(want[d][a:a + len(o)]) for d, a, o, _ in H.reference(self.rate) if cave or d != H.CP or not H.in_cave(a)]
         if not H.cave_ok(self.mem, self.stock, self.new):
             return "mixed"
+        if self.rate in H.ALL:
+            s = self.sets()
+            return s if isinstance(s, str) else ("aside", "open gate", "open gate 2560")[s[1]]
         if all(at(self.stock, False)):
             return "factory"
         if all(at(self.new, True)):
@@ -306,9 +321,27 @@ class World:
             return "aside"
         return "mixed"
 
+    def sets(self):
+        """t300: (is the fast set ours, which form the encoder side has), 'factory' or 'mixed'."""
+        if not hasattr(self, "forms"):
+            forms: dict[tuple, dict] = {}
+            for s in [(f, k) for f in (0, 1) for k in (0, 1, 2)]:
+                for d, a, o, n in H.all_of(self.pal, *s):
+                    if d != H.CP or not H.in_cave(a):
+                        x = forms.setdefault((d, a, len(o)), {})
+                        x.setdefault(o, set()).add("factory")
+                        x.setdefault(n, set()).add(s)
+            self.forms = sorted(forms.items(), key=lambda x: (len(x[1]) == 1, x[0]))
+        left = None
+        for (d, a, n), x in self.forms:
+            left = x.get(bytes(self.mem[d][a:a + n]), set()) if left is None else left & x.get(bytes(self.mem[d][a:a + n]), set())
+            if not left:
+                return "mixed"
+        return next(iter(left)) if len(left) == 1 else "mixed"
+
     def untouched_elsewhere(self):
         """Nothing outside the known places changed in any of the memories."""
-        ref = H.reference(self.rate)
+        ref = H.all_of(True, 1, 1) if self.pal else H.reference(self.rate)
         for d, m in self.mem.items():
             now = bytearray(m)
             for dom, a, old, _ in ref:
@@ -377,6 +410,61 @@ def thermistor(reading):
     return (THERMISTOR[i] + int((THERMISTOR[min(i + 1, 21)] - THERMISTOR[i]) * r / 40)) / 10
 
 
+BT = "/usr/bin/startBTCore.sh"
+
+
+class UsrDisk:
+    """The partition mounted on /usr, as far as a program can ask for it here: the numbers are the ones read in the camera on 20 December
+    2026, and the script's two blocks are the file itself. Everything else reads as zeros, or as `put` says, and nothing else can be written."""
+    NAME, ENTRY, BLOCKS = "/dev/nflasha15", 369104128, (365239, 365240)
+
+    def __init__(self, world):
+        self.w, self.tail, self.put, self.log, self.fibmap, self.device = world, bytearray(2048 - 1475), {}, [], None, 0xFC8F
+        self.asks = {0x125E: 0, 0x1268: 512, 0x127B: 512}      # read-only, smallest piece, the chip's: as the camera answered on 23 December
+        self.bad: dict[int, int | None] = {}                   # blocks of 1 KB that cannot be read: how many times more, or None for good
+
+    def read(self, at, n):
+        for k in [k for k in self.bad if k * 1024 < at + n and at < (k + 1) * 1024]:
+            if self.bad[k] is not None:
+                self.bad[k] -= 1
+                if self.bad[k] == 0:
+                    del self.bad[k]
+            raise Err(EIO)
+        b = bytearray(n)
+
+        def lay(where, data):
+            a, z = max(at, where), min(at + n, where + len(data))
+            if a < z:
+                b[a - at:z - at] = data[a - where:z - where]
+        script = self.w.files.get(BT, b"")
+        head = bytearray(1024)
+        struct.pack_into("<IIIII", head, 0, 169984, 679436, 0, 0, 0)
+        struct.pack_into("<IIIII", head, 20, 1, 0, 0, 8192, 8192)
+        struct.pack_into("<I", head, 40, 2048)
+        struct.pack_into("<HHHHH", head, 52, 1, 0xFFFF, 0xEF53, 1, 1)
+        struct.pack_into("<H", head, 88, 256)
+        lay(1024, head)
+        lay(2048 + 44 * 32, struct.pack("<III", 360449, 360450, 360451))
+        entry = bytearray(256)
+        struct.pack_into("<HHI", entry, 0, 0o100755, 0, len(script))
+        struct.pack_into("<HII", entry, 26, 1, 4, 0)
+        struct.pack_into("<II", entry, 40, *self.BLOCKS)
+        lay(self.ENTRY, entry)
+        lay(self.BLOCKS[0] * 1024, (bytes(script) + bytes(self.tail))[:2048])
+        for where, data in self.put.items():
+            lay(where, data)
+        return bytes(b)
+
+    def write(self, at, data):
+        """What reaches the flash of one write."""
+        k = {b * 1024: i for i, b in enumerate(self.BLOCKS)}[at]             # nothing but the script's own blocks may be written
+        whole = bytearray((bytes(self.w.files[BT]) + bytes(self.tail))[:2048])
+        whole[k * 1024:k * 1024 + len(data)] = data
+        self.log.append(k)
+        self.w.files[BT][:] = whole[:1475]
+        self.tail[:] = whole[1475:]
+
+
 GONE = object()                                                  # whose end the parent has been told
 
 
@@ -385,6 +473,7 @@ class Process(Task):
         super().__init__(world, path)
         self.data, self.argv, self.library = data, argv, library
         self.fds, self.next_fd, self.handlers, self.pending, self.maps = dict(handed or {}), 3, {}, None, {}
+        self.rooms, self.cleans = {}, False
         self.sched, self.nice = 0, 0
         if library:                                            # it runs inside the camera application, with its devices open
             self.fds = {7: {"path": "/dev/uipc", "handed": True}, 41: {"path": "/dev/usb_function/ep1", "handed": True}}
@@ -458,6 +547,11 @@ class Process(Task):
                 uc.mem_write(at, struct.pack("<Q", val))
         uc.hook_add(UC_HOOK_CODE, self._hook, begin=STUBS, end=STUBS + 0x1FFF)
         uc.hook_add(UC_HOOK_INTR, self._syscall)
+        for v, _, d in seg:                                    # `ic ivau`, and the `dc cvau` right before it: only the version that changes an instruction has them
+            for i in range(0, len(d) - 3, 4):
+                if struct.unpack_from("<I", d, i)[0] & ~31 == 0xD50B7520:
+                    uc.hook_add(UC_HOOK_INSN, self._cleaned, None, base + v + i - 32, base + v + i, A.UC_ARM64_INS_SYS)
+                    self.cleans = True
         self.entry = base + e["e_entry"]
         self.ctors = []
         if self.library:
@@ -551,7 +645,7 @@ class Process(Task):
             elif nr in (56, 79):                               # as the kernel gives them: the error is the result
                 try:
                     if nr == 56:
-                        r = self._open(self.s(a[1]), a[2] & ~0x10000)
+                        r = self._open(self.s(a[1]), a[2] & ~0x111000)          # O_DIRECT and O_SYNC
                     elif self.s(a[1]) == "" and a[3] & 0x1000:             # fstat of an open file (AT_EMPTY_PATH): the type and the size
                         data = w.files.get(self.fds[a[0] & 0xFFFFFFFF]["path"])
                         st = bytearray(128)
@@ -567,16 +661,50 @@ class Process(Task):
                         r = 0
                 except Err as e:
                     r = -e.errno
+            elif nr == 61:                                      # getdents64, few names at a time, so that it has to ask again
+                names, out = self.fds[a[0] & 0xFFFFFFFF]["names"], b""
+                while names:
+                    n = names[0].encode()
+                    size = (19 + len(n) + 1 + 7) & ~7
+                    if len(out) + size > min(a[2], 96):
+                        break
+                    out += struct.pack("<QqHB", 5, 0, size, 0) + n + b"\0" * (size - 19 - len(n))
+                    names.pop(0)
+                self.wr(a[1], out)
+                r = len(out)
             elif nr == 63:
                 r = self.c_read(a[0], a[1], a[2])
             elif nr == 67:                                      # pread64: the reader of hashes reads at an offset
                 b = self._read(a[0] & 0xFFFFFFFF, a[2], a[3])
                 self.wr(a[1], b)
                 r = len(b)
+            elif nr == 68:
+                r = self.sys_pwrite(a[0] & 0xFFFFFFFF, a[1], a[2], a[3])
+            elif nr == 80:
+                f = self.fds[a[0] & 0xFFFFFFFF]
+                st, disk = bytearray(128), f.get("dev") == w.usr.NAME
+                struct.pack_into("<QQII", st, 0, 5 if disk else 0xFC8F, 1074 if disk else 90122, 0o60600 if disk else 0o100755, 1)
+                struct.pack_into("<Q", st, 32, w.usr.device if disk else 0)
+                struct.pack_into("<q", st, 48, 0 if disk else len(w.files[f["path"]]))
+                self.wr(a[1], bytes(st))
+                r = 0
+            elif nr == 29:
+                f = self.fds[a[0] & 0xFFFFFFFF]
+                if a[1] == 1:                                   # FIBMAP
+                    k = struct.unpack("<i", self.rd(a[2], 4))[0]
+                    assert f["path"] == BT and k in (0, 1)
+                    v = (w.usr.fibmap or w.usr.BLOCKS)[k]
+                else:
+                    assert f.get("dev") == w.usr.NAME
+                    v = w.usr.asks[a[1]]
+                self.wr(a[2], struct.pack("<I", v))
+                r = 0
+            elif nr == 223:                                     # forget what is kept of a file
+                r = 0
+            elif nr == 222 and self.fds[a[4]].get("dev") != "/dev/mem":       # to see if a file is still in memory: here there is no such memory
+                r = -12
             elif nr == 113:
                 r = self.c_clock_gettime(a[0], a[1])
-            elif nr == 223:                                     # fadvise64: only advice, nothing to do here
-                r = 0
             elif nr == 78:
                 r = self._readlink(self.s(a[1]), a[2], a[3])
             elif nr == 116:
@@ -726,12 +854,21 @@ class Process(Task):
         return n
 
     # ---- files
+    def c_statvfs(self, path, out):
+        assert self.s(path) == "/tmp_wbshd", self.s(path)
+        self.wr(out, struct.pack("<5Q", 4096, 4096, 1 << 15, self.w.room >> 12, self.w.room >> 12))      # block, fragment, blocks, free, free to all
+        return 0
+
     def _special(self, p):
         w = self.w
+        if p in w.special:
+            return w.special[p].decode()
         if p == "/proc/mounts":
             t = f"none /tmp_wbshd tmpfs rw,relatime 0 0\n/dev/nflasha2 /setting vfat {'ro' if w.setting_ro else 'rw'},sync,noatime,nodiratime 0 0\n"      # as on the camera
             t += f"/dev/nflasha10 /tmp vfat rw,sync 0 0\n/dev/nflasha15 /usr ext2 {'rw' if w.usr_rw else 'ro'},sync,noatime,nodiratime 0 0\n"
             return t + ("/dev/mmcb1 /image_msa exfat rw 0 0\n" if w.card else "")
+        if p == "/proc/meminfo":
+            return "MemTotal:         500000 kB\nMemFree:           40600 kB\nMemAvailable:      55940 kB\n"          # as on the camera, 23-dic
         if p == "/proc/partitions":
             return "major minor  #blocks  name\n\n 8 0 1024 nflasha\n" + (" 179 0 62500000 mmcb\n" if w.card else "")
         if p == "/proc/snsc_boot_time":
@@ -766,8 +903,16 @@ class Process(Task):
             if acc:
                 raise Err(EACCES)
             f["data"] = bytearray(self.data)
-        elif p in ("/dev/mem", "/dev/pcidma", "/dev/null") or p == f"/proc/{w.im_pid}/mem":
+        elif p == "/dev/kmsg":                                 # the kernel's log: ten lines at most from one opening
+            if not w.kernel_log_opens:
+                raise Err(ENOENT)
+            assert acc, "only to write"
+            f.update(dev=p, lines=0)
+        elif p in ("/dev/mem", "/dev/pcidma", "/dev/null", w.usr.NAME) or p == f"/proc/{w.im_pid}/mem":
             f["dev"] = p
+        elif p == "/proc":                                     # its list: the processes that `_special` knows, and what is not a process
+            pids = {1, 77, w.im_pid} | {t.c_getpid() for t in w.everyone()} | {int(m[1]) for k in w.special if (m := re.fullmatch(r"/proc/(\d+)/comm", k))}
+            f.update(dev="dir", names=[".", "..", *map(str, sorted(pids)), "mounts", "self", "sys"])
         elif p in ("/setting", "/tmp_wbshd", "/proc/sys/vm") or p == "/bin/busybox" and w.busybox:
             f["dev"] = "dir"
         elif p.startswith("/image_msa/"):
@@ -852,6 +997,14 @@ class Process(Task):
         dev = f.get("dev")
         if dev in ("/dev/null", "/proc/sys/vm/drop_caches"):
             return len(b)
+        if dev == "/dev/kmsg":                                 # one write, one line; the kernel refuses more than 992 bytes
+            assert re.fullmatch(rb"<\d>[ -~]+\n", b), b
+            if len(b) > 992:
+                raise Err(22)
+            f["lines"] += 1
+            if f["lines"] <= 10:
+                w.kernel_log.append((w.now, b.decode()))
+            return len(b)
         if dev == f"/proc/{w.im_pid}/mem":
             assert LIBMPR <= at < LIBMPR + H.SIZES[H.LM], hex(at)
             w.note_write()
@@ -880,11 +1033,22 @@ class Process(Task):
             return w.im_read(at, n)
         if dev == "/dev/null":
             return b""
+        if dev == w.usr.NAME:
+            assert n % 512 == 0 and at % 512 == 0, "a direct read of whole pieces"
+            return w.usr.read(at, n)
         pos = f["pos"] if at is None else at
         b = bytes(f["data"][pos:pos + n])
         if at is None:
             f["pos"] += len(b)
         return b
+
+    def sys_pwrite(self, fd, buf, n, at):
+        """Straight to the partition of /usr. What reaches it can be spoiled like any write of the script."""
+        f, b = self.fds[fd], self.rd(buf, n)
+        assert f.get("dev") == self.w.usr.NAME and f["acc"] and n == 1024 and buf % 512 == 0, (f["path"], n)
+        r = self._flash("write", BT, b)
+        self.w.usr.write(at, r if isinstance(r, bytes) else b)
+        return n
 
     def c_open(self, p, flags):
         return self._open(self.s(p), flags)
@@ -1030,6 +1194,22 @@ class Process(Task):
 
     # ---- memory
     def c_mmap(self, _a, n, _prot, _flags, fd, off):
+        if fd & 0xFFFFFFFF == 0xFFFFFFFF:                      # a piece of address space, with nothing in it, for a map that needs a given address
+            assert _prot == 0 and _flags & 0x32 == 0x22 and n & 4095 == 0
+            at = self.shared + 0x3000                          # of any colour
+            self.shared += n + 0x200000
+            self.rooms[at] = [n, None]
+            return at
+        if _flags & 0x10:                                      # and that map
+            room = next(r for r, (size, _) in self.rooms.items() if r <= _a and _a + n <= r + size)
+            assert self.rooms[room][1] is None and _a & 4095 == 0 and self.fds[fd & 0xFFFFFFFF].get("dev") == "/dev/mem" and AV_PHYS <= off < AV_PHYS + H.SIZES[H.AV]
+            assert self.cleans
+            assert (_a - (0xFFFFFFC001000000 + off - AV_PHYS)) & 0xFFFF == 0, "an address of another colour: the driver would keep the old instruction"
+            m, o = self.w.phys_at(off, n)
+            self.uc.mem_map_ptr(_a, n, UC_PROT_ALL, host_address(m) + o)
+            self.rooms[room][1] = (_a, n, off, bytes(m[o:o + n]), set())
+            self.w.note_write()
+            return _a
         assert self.fds[fd & 0xFFFFFFFF].get("dev") == "/dev/mem" and off & 4095 == 0
         n = (n + 4095) & ~4095
         m, o = self.w.phys_at(off, n)
@@ -1041,7 +1221,27 @@ class Process(Task):
             self.w.note_write()
         return at
 
+    def _cleaned(self, _uc, _reg, cp, _data):
+        """`dc cvau` and `ic ivau`: which 16 bytes of a map of the driver's were cleaned; the second one counts only after the first."""
+        op = {11: "dc", 5: "ic"}.get(cp.crm) if (cp.op1, cp.crn, cp.op2) == (3, 7, 1) else None
+        assert op, "an instruction on the caches that nobody expects here"
+        for _, inside in self.rooms.values():
+            if inside and inside[0] <= cp.val < inside[0] + inside[1]:
+                i = (cp.val - inside[0]) & ~15
+                if op == "dc" or ("dc", i) in inside[4]:
+                    inside[4].add((op, i))
+        return 1
+
     def c_munmap(self, a, n):
+        if a in self.rooms:
+            size, inside = self.rooms.pop(a)
+            assert size == n and inside
+            at, k, off, before, clean = inside
+            now = bytes(self.uc.mem_read(at, k))
+            for i in range(0, k, 16):                          # whatever changed was cleaned from both caches
+                assert now[i:i + 16] == before[i:i + 16] or {("dc", i), ("ic", i)} <= clean, "a change that the driver may not see"
+            self.uc.mem_unmap(at, k)
+            return 0
         size, off = self.maps.pop(a)
         assert size == (n + 4095) & ~4095
         if off == FB0:
@@ -1315,7 +1515,7 @@ class Process(Task):
     def c_osal_snd_sync_msg(self, qid, msg):
         assert qid & 0xFFFFFFFF == 0x928A0770
         cp, size = struct.unpack("<QI", self.rd(msg + 0x18, 12))
-        assert cp % 64 == 0 and (size == 64 or self.w.page_reads and size % 64 == 0 and (cp & 0xFFF) + size <= 4096), size
+        assert cp % 64 == 0 and (size == 64 or (self.w.page_reads or self.w.rate in H.ALL) and size % 64 == 0 and (cp & 0xFFF) + size <= 4096), size
         self.wr(msg + 1, b"\1")
         return 0
 
@@ -1327,13 +1527,15 @@ class Process(Task):
         w = self.w
         assert self.fds[fd & 0xFFFFFFFF]["path"] == "/dev/pcidma" and req == 0x40185001
         b0, b1, way, _, size, src, dst = struct.unpack("<BBBBIQQ", self.rd(p, 24))
-        # 64 bytes, always; the memory watch alone copies up to a page at a time, only to read, and never across a page
-        assert (b0, b1) == (0, 5) and (size == 64 or w.page_reads and way == 0 and size % 64 == 0 and (src & 0xFFF) + size <= 4096 and (dst & 0xFFF) + size <= 4096), size
+        # 64 bytes, always; the memory watch, and the version that has them all, copy up to a page at a time, only to read, and never across a page
+        assert (b0, b1) == (0, 5) and (size == 64 or (w.page_reads or w.rate in H.ALL) and way == 0 and size % 64 == 0 and (src & 0xFFF) + size <= 4096 and (dst & 0xFFF) + size <= 4096), size
         w.dma_size = size
         w.now += 40
         w.dma += 1
         w.copier, w.dma_by = self, self.called or self.name     # which program makes this copy
         if w.on_dma and w.on_dma(w.dma, way, dst if way else src) is False:
+            return -1
+        if (dst if way else src) + size > len(w.mem[H.CP]):         # past the end of the coprocessor's memory
             return -1
         if way == 0:
             m, o = w.phys_at(dst, size)

@@ -1,70 +1,89 @@
 # Tragaluz
 
-**Full 3:2 open gate, 4224 × 2816, on the Sony ZV-E1. Switched on and off with a button. Change the frame rate, the format or go to S&Q without switching it off.**
+**3:2 open gate on the Sony ZV-E1, at every 4K rate from 24p to 100p. 4224 × 2816 up to 60p, 3840 × 2560 at 100p and in S&Q at 120. NTSC and PAL. Switched on and off with a button, and it stays on while you change the frame rate, the format or go to S&Q.**
 
 It runs from the camera's RAM: take the battery out and the camera is stock again. *Tragaluz* is Spanish for skylight.
 
-> **Experimental.** Tested on one camera: a ZV-E1 with firmware 2.02, NTSC. Unofficial, not related to Sony. It may void your warranty. Use it at your own risk.
+> **Experimental.** Tested on one camera: a ZV-E1 with firmware 2.02. This version had one afternoon of tests, on 25 December 2026, with short clips. Unofficial, not related to Sony. It may void your warranty. Use it at your own risk.
 
 ## What it does
 
 You load it over USB once. After that, no cable and no computer:
 
 1. In **photo** mode, wait 3 seconds, then hold **C1** for about two seconds.
-2. About 10 seconds later the red lamp blinks twice and the screen says `OPEN GATE 4224`.
+2. About 4 seconds after you began to press, the red lamp blinks twice and the screen says `OPEN GATE 4224`.
 3. Turn to **movie** and record.
 4. To go back: photo mode, hold C1 again. The screen says `NORMAL 16:9`.
 
 The screen also shows two temperatures, in photo and in movie: `S`, the image sensor, and `C`, the hottest point of the body. They are read once a second and never go into the clips. White is cool, then yellow, then orange. In **movie** mode, hold C1 for a second and a half to hide them, and again to bring them back.
 
-With open gate on:
+The program sees by itself whether the camera is set to NTSC or to PAL. With open gate on:
 
-| In the camera's menu | What you get |
-|---|---|
-| 4K at 23.98p, 29.97p or 59.94p; XAVC S, XAVC HS or XAVC S-I | 4224 × 2816 |
-| S&Q, capture at 60, file at 24p, 30p or 60p | 4224 × 2816 slow motion |
-| 4K 120p, Full HD, S&Q with capture at 120 | the program steps aside by itself. The camera goes to photo mode and back for about two seconds, then one long blink and `NORMAL 16:9`: a normal 16:9 recording. When you come back it does the same, with two blinks and `OPEN GATE 4224`. **Wait for that text before you record** |
-| **S&Q with capture at 30** | **do not use it:** the file comes out purple and cut |
-| S&Q with capture at 100 | not tested |
+| | In the camera's menu | What you get |
+|---|---|---|
+| NTSC | 4K at 23.98p, 29.97p or 59.94p; XAVC S, XAVC HS or XAVC S-I | 4224 × 2816 |
+| NTSC | S&Q, capture at 60 | 4224 × 2816 slow motion |
+| NTSC | S&Q, capture at 120 | **3840 × 2560 at 95.904 frames a second**: four times slower in a 24p file, not five |
+| NTSC | 4K 120p movie, Full HD | normal 16:9 |
+| PAL | 4K at 25p or 50p | 4224 × 2816 |
+| PAL | S&Q, capture at 50 | 4224 × 2816 slow motion |
+| PAL | 4K at 100p | **3840 × 2560** |
+| PAL | S&Q, capture at 100 | **3840 × 2560** slow motion |
+| PAL | Full HD | normal 16:9 |
+| Both | **S&Q, capture at 24, 25 or 30** | **do not use it:** at 30 the file comes out purple and cut, and the other two were not tried. The screen says `NO GRABES: PON SQ 60` (or `PON SQ 50`): "do not record, set S&Q to 60" |
 
-It also gives a half press of the shutter button by itself when you go from photo to movie, and from S&Q to movie. Without it the live view may come out with washed-out colours and a black strip at the bottom. If you still see that, half-press the shutter.
+When you go from one size to another, the camera goes to photo mode and back by itself, for about two seconds, and then the screen says which size it is. **Wait for that text before you record.**
+
+Why 4K 120p movie stays in 16:9: the sensor cannot read 2560 rows 120 times a second. At 95.904 it can, but a movie file would say 120 and the sound would drift. S&Q has no sound.
+
+It also gives a half press of the shutter button by itself after each of those changes, when you go from photo to movie, and from S&Q to movie. Without it the live view may come out with washed-out colours and a black strip at the bottom. If you still see that, half-press the shutter.
 
 | | |
 |---|---|
-| Bit rate | With the menu at 100M, 23.98p and 29.97p record at about 300 Mbps, so use a V90 card. 59.94p keeps Sony's 200 Mbps in XAVC S. XAVC S-I keeps the menu's figure |
+| Bit rate | With the menu at 100M, movie at 23.98p, 25p and 29.97p records at about 300 Mbps, so use a V90 card. 50p and 59.94p record at 200 Mbps, and 100p at 280, in XAVC S |
 | Gyro data | complete, 2,000 samples per second; Gyroflow opens the clips |
 | Shutter at 59.94p | 1/60 or faster. With 1/50 the camera gives each picture twice |
-| Hot pixels | Maximapple's `ddxbase` fix is included: 0 fixed hot pixels in the 8 clips checked at ISO 640. At ISO 12800 some remain, as in stock 16:9 |
+| Hot pixels | Maximapple's `ddxbase` fix is included, in one form for each size: 0 fixed hot pixels in the 8 clips checked at 4224 × 2816 and ISO 640. At ISO 12800 some remain, as in stock 16:9 |
 | Switching the camera off | open gate goes off and the program stays loaded: hold C1 again |
 | Taking the battery out | everything is gone. Load it again over USB |
 
 ## What has been tested, and what has not
 
-**Everything runs from RAM, and everything in this table was done that way on a real ZV-E1, from 18 to 23 December 2026.** One owner, one camera. The program grew during those days, so not every row was repeated with the latest version. The clips were decoded from start to end: no errors, no bands. The only repeated frames were at 59.94p with the shutter slower than 1/60.
+Everything runs from RAM, and everything in these two tables was done that way on a real ZV-E1. One owner, one camera. The clips were decoded from start to end and looked at frame by frame.
 
-| On a real camera | |
+**This version, 25 December 2026: 15 clips, all clean. No restart and no failure in its log.**
+
+| | |
 |---|---|
-| Movie at 4224 × 2816, 23.98p | XAVC S and XAVC HS, 4:2:2 and 4:2:0 |
+| NTSC, 4224 × 2816 | movie at 23.98p and 59.94p; S&Q at 60 in a 24p file |
+| NTSC, 3840 × 2560 | S&Q at 120 (95.904) in a 24p file |
+| NTSC, stepping aside | movie at 4K 119.88p, normal 16:9 |
+| PAL, 4224 × 2816 | movie at 25p and 50p; S&Q at 50 in a 25p file |
+| PAL, 3840 × 2560 | movie at 100p; S&Q at 100 in a 25p file |
+| From one size to another by itself | 11 of 11 times, 2.1 to 2.4 seconds each |
+| Switching on with C1 | 1.7 s in NTSC and 2.1 s in PAL, once the button has been held |
+| Longest clip | 28 seconds, at 100p |
+
+**The versions before it, 18 to 25 December 2026.** At 24, 30 and 60p this one writes the same values as they did, but these tests have not been repeated with it.
+
+| | |
+|---|---|
 | Movie at 4224 × 2816, 29.97p | XAVC S |
-| Movie at 4224 × 2816, 59.94p | XAVC S, XAVC HS and XAVC S-I. Longest take 5 min 16 s, no frame lost, sensor at 56 °C at the end |
-| S&Q at 4224 × 2816, capture at 60 | XAVC S, XAVC HS and XAVC S-I, with files at 24p, 30p and 60p |
-| Changing rate, format and S&Q without switching open gate off | Yes, one after the other |
-| Stepping aside by itself, and coming back | 4K at 119.88p, Full HD at 23.98p, and S&Q with capture at 120 |
-| The half press by itself | From photo to movie, and from S&Q to movie |
+| XAVC HS and XAVC S-I | XAVC HS at 23.98p and 59.94p, and XAVC S-I at 59.94p; S&Q at 60 in both |
+| S&Q at 60 in files of 30p and 60p | yes |
+| Longest takes | 59.94p: 5 min 16 s, no frame lost, sensor at 56 °C. 100p: 5 min 2 s, no frame lost. **At 100p the sensor reached 66.5 °C and the body 73.8 °C, and both were still going up** |
+| Stepping aside for Full HD | at 23.98p |
 | Hot pixels | 0 fixed ones in the 8 clips checked at ISO 640 |
-| Switching the camera off with open gate on | It comes back in stock 16:9, and C1 works again |
-| Camera switched off with the program loaded | Two times: 5 hours, and a night of about 11 hours |
-| The version of 22 December, in use and switched off in between | Still running after 10 hours 24 minutes, no failure in its log |
-| This version, in use and switched off in between | Still running after more than 11 hours, no failure in its log |
-| The two temperatures on the screen | Yes. Inside this program since 23 December: they start by themselves, C1 hides and shows them in movie mode, and they are not in the clips. Before, as a separate program, in 36 minutes of readings, up to 61.5 °C in the sensor and 65.7 °C in the body, and the camera did not shut down |
+| Camera switched off with the program loaded | 5 hours, and a night of about 11 hours |
 
 | Not tested, or not working | |
 |---|---|
-| S&Q with capture at 30 | **Does not work:** purple and cut |
-| Movie in XAVC S-I at 23.98p and 29.97p; S&Q with capture at 100 | Not tested |
-| Takes longer than 5 minutes; the temperature at which the camera shuts down | Not known. The colours of the temperatures are not a warning |
+| S&Q with capture at 24, 25 or 30 | **Do not use it.** At 30 the file is purple and cut |
+| Days of use; takes longer than 5 minutes; the temperature at which the camera shuts down | Not known. The colours of the temperatures are not a warning |
+| PAL in XAVC HS and XAVC S-I; Full HD in PAL; S&Q at 120 in files of 30p and 60p | Not tested |
+| Movie in XAVC S-I at 23.98p and 29.97p | Not tested |
 | HDMI monitor with open gate on | Not tested |
-| PAL (25p, 50p) | **Not supported:** set the camera to NTSC |
+| `3-status.cmd` | Changed for this version. It has run only in the simulated camera |
 
 On the computer, the real ARM64 files run instruction by instruction against a simulated camera, with failed reads and writes at every step, card changes, power cuts and random use.
 
@@ -72,7 +91,7 @@ The simulated camera was written by the same people who wrote the program. If we
 
 ## Requirements
 
-- A ZV-E1 with firmware **2.02**, set to NTSC, battery at 50 % or more, and a card inside. On anything else it refuses to write.
+- A ZV-E1 with firmware **2.02**, set to NTSC or PAL, battery at 50 % or more, and a card inside. On anything else it refuses to write.
 - Windows 11 with Python 3.12 (the only system tested), and the `libusb-win32` driver for the camera's two USB modes (`054C:0E72` and `054C:0336`), installed with [Zadig](https://zadig.akeo.ie).
 - USB connection set to **Mass Storage (MSC)**.
 
@@ -83,7 +102,7 @@ py -3.12 -m venv .venv
 
 ## Use
 
-Unplug the cable and plug it back in between steps.
+If another version is loaded, or you have used another open gate tool, take the battery out for 10 seconds first. Unplug the cable and plug it back in between steps.
 
 1. **Check** (reads only): `1-check.cmd` must say `COMPAT=YES` and `DONE`. If it does not, stop there and open an issue.
 2. **Load into RAM**: `2-load.cmd` must say `DONE`.
@@ -94,21 +113,25 @@ To remove it: take the battery out for 10 seconds.
 
 ### Before you shoot
 
-- Wait for the message on the screen before you press record. After a change between open gate's rates and the others it takes up to 10 seconds: the program waits until you leave the menu alone, and the camera goes to photo mode and back by itself.
+- Wait for the message on the screen before you press record. After a change from one size to another it takes up to 10 seconds: the program waits until you leave the menu alone, and the camera goes to photo mode and back by itself.
+- After you change the camera from NTSC to PAL, or back, take the battery out and load the program again: going on without that has only been tried in the simulated camera.
+- At 100p and in S&Q at 100 or 120, keep an eye on the temperatures.
 - SteadyShot **Off** or **Standard**, never Active. For Gyroflow, Off.
 - Off: proxy recording, Super 35, Auto Framing, Clear Image Zoom and the power-save timer.
 - Leave C1 without a function in the camera's menu, for photo and for movie.
-- Do not play the open gate clips back in the camera. Use a computer.
+- Look at the clips on a computer. Opening playback in the camera with open gate on was tried a few times and did no harm.
 
 ### What the camera tells you
 
 | | |
 |---|---|
-| two blinks, `OPEN GATE 4224` | open gate is on |
+| two blinks, `OPEN GATE 4224` | open gate is on, 4224 × 2816 |
+| two blinks, `OPEN GATE 2560 96` or `OPEN GATE 2560 100` | open gate is on, 3840 × 2560 |
 | one long blink, `NORMAL 16:9` | the picture is Sony's |
 | a blink every 3 seconds in movie | the picture is only half changed: go to photo mode, wait until it cleans itself up, then hold C1 again |
 | five quick blinks, `NO REC - FOTO MODE` | it could not change over: do not record, go to photo mode |
-| three quick blinks, `FOTO MODE` | turn the dial to photo and back yourself before you record |
+| three quick blinks, `FOTO MODE` or `SAL DE FOTO + REGRESA` | turn the dial yourself, to photo and back or out of photo and back, before you record |
+| `NO GRABES: PON SQ 60` or `PON SQ 50` | do not record at this S&Q rate: set the capture to 60, or to 50 in PAL |
 | `BATERIA OUT 10 S` | take the battery out for 10 seconds |
 
 ## How it stays safe
@@ -116,12 +139,13 @@ To remove it: take the battery out for 10 seconds.
 - It never turns open gate on by itself after a start. Only the button does.
 - Before every change it checks all the memory it is going to touch. If one byte is not what it expects, it writes nothing.
 - If something fails half way, it puts back everything it wrote.
-- The picture is changed in photo mode only. The one exception is stepping aside for 120p and Full HD: 634 values of the encoder's side and the focus frames, and none of them while you are recording. The picture size is not one of them: a small piece of code answers with the right one at the moment the camera asks. The camera asks again when it comes from photo mode, so the program sends the mode dial's own message, photo and then movie. If the camera does not follow, the screen says `FOTO MODE`: turn the dial to photo and back yourself.
+- What belongs to the sensor, the clock and the memory is changed in photo mode only. The encoder's side, which has one form for each size, is changed as soon as the sensor changes rate, which it does before a recording and not during it. If you press record in that very moment, the program finishes the change at once or leaves everything as it was; that moment has only been tried in the simulated camera. After a change of size the camera has to build its picture again, so the program sends the mode dial's own message, photo and then movie. If the camera does not follow, the screen says `FOTO MODE`: turn the dial to photo and back yourself.
+- The clock of 95.904 is put in only for S&Q, in photo mode, while the camera is not using it, and taken out the same way.
 - The temperatures are a second process of the same program. It only reads them, paints only its own letters, and ends when the program ends. If it fails, open gate works the same.
 - It leaves nothing in the camera's permanent memory. The USB loader puts one temporary file in the camera's service folder and deletes it at once.
 - The loader first runs the whole exchange against a simulated camera, and it can only send the three files in `dist/`, checked by SHA-256.
 
-There is no permanent version here. One exists and passes the same tests on the computer, but it has never been installed on a real camera, and there is no confirmed way to recover a ZV-E1 that does not start.
+There is no permanent version here. One exists for the version before this one, and it passes the same tests on the computer, but it has never been installed on a real camera.
 
 ## Build it yourself
 
@@ -138,12 +162,14 @@ builds everything from source and says whether the result is byte for byte what 
 | `src/og_rules.c`, `src/og_safety.c` | when it may write, and when it has to stop |
 | `src/ramhelper.c`, `src/status_ram.c` | what is sent over USB |
 | `tools/gen_4224.py` | makes the tables of changes, and refuses unless the published designs, their headers and the compiled helpers all agree |
+| `tools/gen_all.py` | puts together the tables of the three sets, and says of each place when it changes |
+| `designs/` | our own designs for the sensor: 3840 × 2560 at 100p and at 95.904, and the stored records of PAL. Only the bytes that are changed; no other reading of the camera |
 | `upstream/` | the published designs it starts from |
 
 ## Help wanted
 
-- Another NTSC ZV-E1 on 2.02 to run step 1 and send the report.
-- PAL.
+- Another ZV-E1 on 2.02 to run step 1 and send the report, in NTSC or in PAL.
+- Long takes at 100p, and in S&Q at 100 and 120.
 - Why S&Q with capture at 30 comes out purple.
 - At which temperature the camera shuts down: if yours does, tell us the last `S` and `C` you saw.
 
@@ -157,7 +183,7 @@ This is a derived work. It would not exist without:
 |---|---|
 | [OpenGate Studio](https://github.com/jeromykovatana/opengate-studio) (jeromykovatana) | the resident program it starts from, its hardware layer and safety rules, the XAVC S-I design, and how the a6700 keeps its temperatures, which led to the table in this camera |
 | [ImweBa/fx3a-open-gate](https://github.com/ImweBa/fx3a-open-gate) | the original idea of a resident program switched with C1 |
-| [ArcaneLantern](https://github.com/ArcaneLantern/zve1-open-gate-test) and contributors | the 4224 × 2816 design, the memory model and the USB transport |
+| [ArcaneLantern](https://github.com/ArcaneLantern/zve1-open-gate-test) and contributors | the 4224 × 2816 design, in NTSC and in PAL at 25p, the memory model and the USB transport |
 | Maximapple | the hot pixel fix ([PR 49](https://github.com/ArcaneLantern/zve1-open-gate-test/pull/49)) and the 30p and 60p designs |
 | Mininoob | the seven large planes idea, through ArcaneLantern |
 | [Sony-PMCA-RE](https://github.com/ma1co/Sony-PMCA-RE) (ma1co) | the USB service protocol |

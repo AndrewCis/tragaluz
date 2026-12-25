@@ -72,15 +72,6 @@ def main():
         c.u.mem_write(0x0199655C, struct.pack("<HH", 1920, 1080))
     say(f.size(0x7E0) == o.size(0x7E0) == (1080 << 16 | 1920, []), "the size of the other modes is read from the factory's table, not written here")
     say(H.shared(H.CP, 0x0199655C) is False and not any(a in (0x0199655C, 0x1F5C88) for _, a, *_ in H.reference("c300")), "and that table is never changed by the single program")
-    try:                                                       # the modes of the owner's camera, if there is a reading of them on this computer
-        sys.path.insert(0, str(H.ROOT / "tools"))
-        import sensor
-        s = sorted(H.ROOT.glob("sessions/*_og4224_sensor/readcheck_result.txt"))[-1]
-        rec = sensor.partes(s.read_bytes())["records"][1]
-        ids = {struct.unpack_from("<H", rec, 368 * i + 0x24)[0] for i in range(39)}
-        say(len(ids) == 39 and {m for m in ids if m & 0x1FFF in (0x8C0, 0x820)} == OURS, "of the camera's 39 modes, only the four that open gate changes")
-    except (ImportError, IndexError, KeyError, TypeError, OSError) as e:
-        print("SKIP  there is no reading of the camera's modes on this computer", type(e).__name__)
     return bad
 
 

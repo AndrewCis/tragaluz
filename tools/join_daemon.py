@@ -45,4 +45,6 @@ m={'DEFS':seg[0],'TYPES':seg[1],'FILES':seg[2],'HW':seg[3],'OSD':seg[4],'RAM':ra
 def sub(x): return m.pop(x[1]).rstrip('\n')+'\n'
 out=re.sub(r'/\*@(\w+)@\*/\n',sub,new)
 assert not m,m.keys()
+NAME=' * opengated.c - resident open-gate program'; assert out.count(NAME)==1
+out=out.replace(NAME,' * JOINED by tools/join_daemon.py at each build: change src/daemon_parts.c, not this file.\n'+NAME)
 (R/'src/opengated.c').write_text(out,encoding='utf8',newline='\n'); print('lines',len(out.splitlines()))

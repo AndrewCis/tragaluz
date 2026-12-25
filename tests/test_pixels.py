@@ -18,6 +18,10 @@ RECT, MODE, DESC, TABLE, STACK = 0x2000000, 0x2000100, 0x2000200, 0x2000300, 0x2
 REGS = [getattr(A, f"UC_ARM_REG_R{i}") for i in range(13)]
 
 
+def ours(a):
+    return any(c <= a < c + H.CAVE_LEN for c in (H.CAVE, H.CAVE_100)) or H.CAVE_WHICH <= a < H.CAVE_WHICH + 24
+
+
 def coprocessor(rate):
     """Only what the generated tables say is in memory; the code region ends where the coprocessor may no longer run."""
     guards, sites, pool = H.table_rows(rate)
@@ -30,10 +34,10 @@ def coprocessor(rate):
             u.mem_write(a, pool[off:off + ln])
     n = 0
     for dom, ln, step, _, _, new, a in sites:
-        if step in (6, 7) and (a == LIVE or H.CAVE <= a < H.CAVE + H.CAVE_LEN):       # the other piece of code of c300: test_by_mode.py
+        if step in (6, 7) and (a == LIVE or ours(a)):       # the other piece of code of c300: test_by_mode.py
             u.mem_write(a, pool[new:new + ln])
             n += ln
-    assert n == H.CAVE_LEN + 4
+    assert n == (2 * H.CAVE_LEN + 24 if rate in H.ALL else H.CAVE_LEN) + 4      # t300 has both, and the code that picks one
     return u
 
 
@@ -63,7 +67,7 @@ def call(u, mode=0x8C0, flips=0, rect_h=2832, y=0, entry=0x1000, attr=0, entry_h
         elif at == LOAD:
             log["load"].append((r[0], r[1], bytes(uc.mem_read(r[2], 4)), r[2], r[3], uc.reg_read(A.UC_ARM_REG_SP)))
         else:
-            assert at == LIVE or H.CAVE <= at < H.CAVE + H.CAVE_LEN, hex(at)
+            assert at == LIVE or ours(at), hex(at)
             return
         for x in (A.UC_ARM_REG_R0, A.UC_ARM_REG_R1, A.UC_ARM_REG_R2, A.UC_ARM_REG_R3, A.UC_ARM_REG_R12):
             uc.reg_write(x, 0xDEAD)                            # what a called function may lose
@@ -93,6 +97,17 @@ def main():
         for same in (dict(rect_h=2408), dict(mode=0xE011, rect_h=2848), dict(mode=0x824), dict(entry=0xFFFF), dict(attr=2), dict(entry_h=2832), dict(rect_h=1200)):
             assert call(u, **same) == (False, 0, []), ("factory behaviour", same)
         print(f"PASS  {rate}: open gate uses the full list, 8 rows down at 2832 rows; any other mode, photo included, goes on as in the factory")
+    for rate in H.ALL:
+        u = coprocessor(rate)
+        for mode in (0x7E0, 0x7E2):
+            for flips in (0, 0x20, 0x40, 0x60):
+                assert call(u, mode, flips, rect_h=2568, y=140, entry_h=2168) == (True, 140, [(TABLE, 0x8000, 0x10 | flips)]), hex(mode)
+            assert call(u, mode, rect_h=2568, y=140, entry_h=2168, base_attr=0) == (False, 140, [(TABLE, 0x8000, 0x10)])
+            for same in (dict(rect_h=2168, entry_h=2168), dict(rect_h=2568, entry=0xFFFF), dict(rect_h=2568, attr=2), dict(rect_h=2568, entry_h=2568), dict(rect_h=2408, entry_h=2168)):
+                assert call(u, mode, y=140, **same) == (False, 140, []), ("factory behaviour", same)
+        for mode in (0x27E0, 0x5E0, 0x7E1, 0x5020, 0xE011, ):
+            assert call(u, mode, rect_h=2848, y=140) == (False, 140, []), hex(mode)
+    print("PASS  t300: at 0x7e0 and 0x7e2 the full list with the row that the camera gives, none added; any other mode and the factory's height, as in the factory")
 
 
 if __name__ == "__main__":

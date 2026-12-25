@@ -27,7 +27,7 @@ def refused(f, *a):
 
 
 def main():
-    w = E.World("c300")
+    w, program = E.World("t300"), (H.ROOT / "build/t300/opengated_lean").read_bytes()
     try:
         for mode in ("check", "load", "status"):
             lib = O.set_up(mode)
@@ -38,7 +38,8 @@ def main():
                 head, end = r.split(b"start-up script: NOT THE FACTORY ONE\n")
                 r = head + FACTORY + end[:end.rindex(b"== done")]
                 r += f"== done, bytes written before this line: {len(r)}\n".encode()
-                assert b"program in RAM: there" in r and b"kernel log" not in r
+                assert b"program in RAM: there, bytes=%d\n  sha256=%s\n" % (len(program), O.manifest()["program_sha256"].encode()) in r, r[:600]
+                assert b"kernel log" not in r
             assert O.whole(mode, r) and O.went_well(mode, r), (mode, r[-600:])
             n = O.rehearse(mode, lib, r)
             assert n == 15

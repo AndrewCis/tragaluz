@@ -38,10 +38,10 @@ def main():
     import build as B
     rnd = random.Random(5)
     for name, h in (("opengated", "og_payload.h"), ("opengated_lean", "og_payload_lean.h")):        # the checks carry one, the installer the other
-        real = (H.ROOT / "build/c300" / name).read_bytes()
+        real = (H.ROOT / "build/t300" / name).read_bytes()
         z = B.pack(real)
         assert undo(z, len(real)) == (1, real), name
-        text = (H.ROOT / "build/c300" / h).read_text(encoding="utf8")
+        text = (H.ROOT / "build/t300" / h).read_text(encoding="utf8")
         assert H.c_bytes(re.search(r"OG_DAEMON_PACKED\[\d+\] = \{(.*?)\};", text, re.S)[1]) == z and "OG_DAEMON[" not in text
         assert H.c_bytes(re.search(r"OG_DAEMON_SHA256\[32\] = \{(.*?)\};", text, re.S)[1]) == hashlib.sha256(real).digest()
         print(f"PASS  {name}: {len(real):,} bytes from {len(z):,}")

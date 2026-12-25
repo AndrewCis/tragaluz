@@ -25,7 +25,7 @@ sys.path[:0] = [str(CT1), str(CT6), str(ROOT / "tools")]
 import ct1_common as c  # noqa: E402
 import ct6_level1_run as R  # noqa: E402
 
-DIST, REPORTS = ROOT / "dist/c300", ROOT / "reports"
+DIST, REPORTS = ROOT / "dist/t300", ROOT / "reports"
 FIRMWARE, MODEL = "2.02", "ZV-E1"
 DEVICE_INFO_SHA = "e44713178fad970870ead845c93abdfcf150c418de11b306da91f2d09d67c1b7"      # /usr/share/pmbp/DeviceInfo.xml of firmware 2.02
 MODES = {                      # helper, level line, outcome line

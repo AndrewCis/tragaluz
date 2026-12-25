@@ -3,7 +3,7 @@
  * It reads nothing else: neither the kernel's log nor any list of the camera's files. From OpenGate Studio's status_check.c. */
 #include "helper.h"
 
-static uint8_t g_buf[75000] __attribute__((aligned(16)));
+static uint8_t g_buf[100000] __attribute__((aligned(16)));      /* the program has 94,688 bytes, and what it writes, less than 25,000 */
 
 #define NR_openat 56
 

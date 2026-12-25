@@ -1,0 +1,2616 @@
+{
+ "design": "ogh2560_100_pal_v3",
+ "build": "zve1_202",
+ "what": "4K at 100, 0x7e0 and 0x7e2, with 2560 rows, for a camera set to PAL",
+ "stored_records_note": "only the bytes that the program changes or looks at; every other byte is written here as 00",
+ "artifact_sha256": "8e1ee4c48ee1c94c9edd6fe71f6633b7ba689d71ca4998feb1a421bf7b49de2a",
+ "mode_ids": [
+  "0x7e0",
+  "0x7e2"
+ ],
+ "patches": [
+  {
+   "addr": "0xd347aa",
+   "old": "8408",
+   "new": "140a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd347b2",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd347ba",
+   "old": "7008",
+   "new": "000a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd347ce",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd347d6",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd347de",
+   "old": "7008",
+   "new": "000a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd347f2",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd347fa",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34802",
+   "old": "7008",
+   "new": "000a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd3480a",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34812",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd3481a",
+   "old": "7008",
+   "new": "000a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd3482e",
+   "old": "8408",
+   "new": "140a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34836",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd3483e",
+   "old": "7008",
+   "new": "000a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34852",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd3485a",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34862",
+   "old": "7008",
+   "new": "000a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd3486a",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34872",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd3487a",
+   "old": "7008",
+   "new": "000a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34882",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd3488a",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34892",
+   "old": "7008",
+   "new": "000a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd348a2",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd348aa",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd348b2",
+   "old": "7008",
+   "new": "000a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd348ba",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd348c2",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd348ca",
+   "old": "7008",
+   "new": "000a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd348d2",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd348da",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd348e2",
+   "old": "7008",
+   "new": "000a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd348ee",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd348f6",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd348fe",
+   "old": "7008",
+   "new": "000a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34906",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd3490e",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34916",
+   "old": "7008",
+   "new": "000a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd3491e",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34926",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd3492e",
+   "old": "7008",
+   "new": "000a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd3493a",
+   "old": "7008",
+   "new": "000a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34942",
+   "old": "7008",
+   "new": "000a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd3494a",
+   "old": "7008",
+   "new": "000a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34952",
+   "old": "1c",
+   "new": "80",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd3495a",
+   "old": "1c",
+   "new": "80",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34962",
+   "old": "1c",
+   "new": "80",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd3496a",
+   "old": "1c",
+   "new": "80",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34972",
+   "old": "1c",
+   "new": "80",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd3497a",
+   "old": "1c",
+   "new": "80",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd349dc",
+   "old": "8408",
+   "new": "140a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34a44",
+   "old": "d708",
+   "new": "6b0a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34aa4",
+   "old": "d808",
+   "new": "680a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34ab0",
+   "old": "d708",
+   "new": "670a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34ac0",
+   "old": "d708",
+   "new": "670a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34ad2",
+   "old": "d708",
+   "new": "670a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34b28",
+   "old": "8308",
+   "new": "130a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34b38",
+   "old": "8308",
+   "new": "130a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34b40",
+   "old": "8308",
+   "new": "130a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34b44",
+   "old": "8308",
+   "new": "130a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34ba0",
+   "old": "8a08",
+   "new": "1a0a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34ba8",
+   "old": "8308",
+   "new": "130a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34bb0",
+   "old": "8308",
+   "new": "130a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34bb8",
+   "old": "8308",
+   "new": "130a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34bc0",
+   "old": "8308",
+   "new": "130a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34bc8",
+   "old": "8308",
+   "new": "130a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34bd0",
+   "old": "8a08",
+   "new": "1a0a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34bd4",
+   "old": "8a08",
+   "new": "1a0a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34bd8",
+   "old": "8508",
+   "new": "150a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34bdc",
+   "old": "8508",
+   "new": "150a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34be0",
+   "old": "8508",
+   "new": "150a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34be4",
+   "old": "8508",
+   "new": "150a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34bec",
+   "old": "8308",
+   "new": "130a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34bf0",
+   "old": "8a08",
+   "new": "1a0a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34bf4",
+   "old": "8a08",
+   "new": "1a0a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34c32",
+   "old": "7408",
+   "new": "040a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34c40",
+   "old": "4204",
+   "new": "0a05",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34c50",
+   "old": "4204",
+   "new": "0a05",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34c60",
+   "old": "4204",
+   "new": "0a05",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34c64",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34c6c",
+   "old": "7708",
+   "new": "070a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34c74",
+   "old": "7708",
+   "new": "070a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34c7c",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34c84",
+   "old": "7708",
+   "new": "070a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34c8c",
+   "old": "7708",
+   "new": "070a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34c9c",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34ca0",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34cf4",
+   "old": "8708",
+   "new": "170a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34cfc",
+   "old": "7708",
+   "new": "070a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34d04",
+   "old": "7708",
+   "new": "070a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34d08",
+   "old": "7a08",
+   "new": "0a0a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34d0c",
+   "old": "7908",
+   "new": "090a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34d10",
+   "old": "7908",
+   "new": "090a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34d14",
+   "old": "8708",
+   "new": "170a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34d26",
+   "old": "6a08",
+   "new": "fa09",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34d34",
+   "old": "1e",
+   "new": "82",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34d38",
+   "old": "1e",
+   "new": "82",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34dd0",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34dd8",
+   "old": "7708",
+   "new": "070a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34de0",
+   "old": "7708",
+   "new": "070a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34de8",
+   "old": "7708",
+   "new": "070a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34df0",
+   "old": "7708",
+   "new": "070a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34df4",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34dfc",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34e04",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34e0c",
+   "old": "7708",
+   "new": "070a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34e3c",
+   "old": "4004",
+   "new": "0805",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34e58",
+   "old": "3c04",
+   "new": "0405",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34e60",
+   "old": "3c04",
+   "new": "0405",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34e6c",
+   "old": "8508",
+   "new": "150a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34e74",
+   "old": "7708",
+   "new": "070a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34e7c",
+   "old": "7708",
+   "new": "070a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34e80",
+   "old": "7c08",
+   "new": "0c0a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34e84",
+   "old": "7908",
+   "new": "090a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34e88",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34eae",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34ebe",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34ec8",
+   "old": "7e08",
+   "new": "0e0a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34ed0",
+   "old": "7708",
+   "new": "070a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34ed8",
+   "old": "7708",
+   "new": "070a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34edc",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34ee0",
+   "old": "7a08",
+   "new": "0a0a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34ef6",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34f02",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34f20",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34f24",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34f34",
+   "old": "7d08",
+   "new": "0d0a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34f3c",
+   "old": "7708",
+   "new": "070a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34f44",
+   "old": "7308",
+   "new": "030a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34f4c",
+   "old": "7308",
+   "new": "030a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34f5c",
+   "old": "7308",
+   "new": "030a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34f70",
+   "old": "7c08",
+   "new": "0c0a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34f78",
+   "old": "7c08",
+   "new": "0c0a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34f7c",
+   "old": "7c08",
+   "new": "0c0a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34f80",
+   "old": "7a08",
+   "new": "0a0a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34f94",
+   "old": "7d08",
+   "new": "0d0a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34fbe",
+   "old": "7608",
+   "new": "060a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34fde",
+   "old": "7308",
+   "new": "030a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34fe8",
+   "old": "7d08",
+   "new": "0d0a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34ff0",
+   "old": "7708",
+   "new": "070a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd34ff8",
+   "old": "7308",
+   "new": "030a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35000",
+   "old": "7308",
+   "new": "030a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35010",
+   "old": "7308",
+   "new": "030a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35024",
+   "old": "7c08",
+   "new": "0c0a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd3502c",
+   "old": "7c08",
+   "new": "0c0a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35030",
+   "old": "7c08",
+   "new": "0c0a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35034",
+   "old": "7a08",
+   "new": "0a0a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35048",
+   "old": "7d08",
+   "new": "0d0a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35072",
+   "old": "7608",
+   "new": "060a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35092",
+   "old": "7308",
+   "new": "030a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd3509c",
+   "old": "22",
+   "new": "86",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd350a4",
+   "old": "1b",
+   "new": "7f",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd350ac",
+   "old": "1b",
+   "new": "7f",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd350b0",
+   "old": "1d",
+   "new": "81",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd350b4",
+   "old": "1c",
+   "new": "80",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd350be",
+   "old": "16",
+   "new": "7a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd350d2",
+   "old": "1c",
+   "new": "80",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd350d6",
+   "old": "7008",
+   "new": "000a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35102",
+   "old": "5401",
+   "new": "8c00",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35180",
+   "old": "8208",
+   "new": "120a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35188",
+   "old": "7708",
+   "new": "070a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35190",
+   "old": "7708",
+   "new": "070a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35198",
+   "old": "7708",
+   "new": "070a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd351a0",
+   "old": "7708",
+   "new": "070a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd351a4",
+   "old": "8208",
+   "new": "120a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd351ac",
+   "old": "8208",
+   "new": "120a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd351b4",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd351bc",
+   "old": "8108",
+   "new": "110a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd351ec",
+   "old": "4004",
+   "new": "0805",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35208",
+   "old": "3c04",
+   "new": "0405",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35210",
+   "old": "3c04",
+   "new": "0405",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35220",
+   "old": "8208",
+   "new": "120a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35228",
+   "old": "7708",
+   "new": "070a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35230",
+   "old": "7708",
+   "new": "070a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35238",
+   "old": "7708",
+   "new": "070a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35240",
+   "old": "7708",
+   "new": "070a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35244",
+   "old": "8208",
+   "new": "120a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd3524c",
+   "old": "8208",
+   "new": "120a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35254",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd3525c",
+   "old": "8108",
+   "new": "110a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd3528c",
+   "old": "4004",
+   "new": "0805",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd352a8",
+   "old": "3c04",
+   "new": "0405",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd352b0",
+   "old": "3c04",
+   "new": "0405",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd352c0",
+   "old": "9408",
+   "new": "240a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd352c8",
+   "old": "7708",
+   "new": "070a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd352d0",
+   "old": "7708",
+   "new": "070a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd352d8",
+   "old": "7708",
+   "new": "070a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd352e0",
+   "old": "7708",
+   "new": "070a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd352e4",
+   "old": "9408",
+   "new": "240a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd352e8",
+   "old": "8908",
+   "new": "190a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd352ec",
+   "old": "9408",
+   "new": "240a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd352f4",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd352fc",
+   "old": "9308",
+   "new": "230a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd3532c",
+   "old": "4004",
+   "new": "0805",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35348",
+   "old": "3c04",
+   "new": "0405",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35350",
+   "old": "3c04",
+   "new": "0405",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35362",
+   "old": "8408",
+   "new": "140a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd3536a",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35372",
+   "old": "7008",
+   "new": "000a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35386",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd3538e",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35396",
+   "old": "7008",
+   "new": "000a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd353aa",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd353b2",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd353ba",
+   "old": "7008",
+   "new": "000a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd353c2",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd353ca",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd353d2",
+   "old": "7008",
+   "new": "000a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd353e6",
+   "old": "8408",
+   "new": "140a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd353ee",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd353f6",
+   "old": "7008",
+   "new": "000a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd3540a",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35412",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd3541a",
+   "old": "7008",
+   "new": "000a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35422",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd3542a",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35432",
+   "old": "7008",
+   "new": "000a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd3543a",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35442",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd3544a",
+   "old": "7008",
+   "new": "000a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd3545a",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35462",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd3546a",
+   "old": "7008",
+   "new": "000a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35472",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd3547a",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35482",
+   "old": "7008",
+   "new": "000a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd3548a",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35492",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd3549a",
+   "old": "7008",
+   "new": "000a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd354a6",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd354ae",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd354b6",
+   "old": "7008",
+   "new": "000a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd354be",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd354c6",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd354ce",
+   "old": "7008",
+   "new": "000a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd354d6",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd354de",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd354e6",
+   "old": "7008",
+   "new": "000a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd354f2",
+   "old": "7008",
+   "new": "000a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd354fa",
+   "old": "7008",
+   "new": "000a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35502",
+   "old": "7008",
+   "new": "000a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd3550a",
+   "old": "1c",
+   "new": "80",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35512",
+   "old": "1c",
+   "new": "80",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd3551a",
+   "old": "1c",
+   "new": "80",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35522",
+   "old": "1c",
+   "new": "80",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd3552a",
+   "old": "1c",
+   "new": "80",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35532",
+   "old": "1c",
+   "new": "80",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35594",
+   "old": "8408",
+   "new": "140a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd355fc",
+   "old": "d708",
+   "new": "6b0a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd3565c",
+   "old": "d808",
+   "new": "680a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35668",
+   "old": "d708",
+   "new": "670a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35678",
+   "old": "d708",
+   "new": "670a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd3568a",
+   "old": "d708",
+   "new": "670a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd356e0",
+   "old": "8308",
+   "new": "130a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd356f0",
+   "old": "8308",
+   "new": "130a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd356f8",
+   "old": "8308",
+   "new": "130a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd356fc",
+   "old": "8308",
+   "new": "130a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35758",
+   "old": "8a08",
+   "new": "1a0a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35760",
+   "old": "8308",
+   "new": "130a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35768",
+   "old": "8308",
+   "new": "130a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35770",
+   "old": "8308",
+   "new": "130a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35778",
+   "old": "8308",
+   "new": "130a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35780",
+   "old": "8308",
+   "new": "130a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35788",
+   "old": "8a08",
+   "new": "1a0a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd3578c",
+   "old": "8a08",
+   "new": "1a0a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35790",
+   "old": "8508",
+   "new": "150a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35794",
+   "old": "8508",
+   "new": "150a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35798",
+   "old": "8508",
+   "new": "150a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd3579c",
+   "old": "8508",
+   "new": "150a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd357a4",
+   "old": "8308",
+   "new": "130a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd357a8",
+   "old": "8a08",
+   "new": "1a0a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd357ac",
+   "old": "8a08",
+   "new": "1a0a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd357ea",
+   "old": "7408",
+   "new": "040a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd357f8",
+   "old": "4204",
+   "new": "0a05",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35808",
+   "old": "4204",
+   "new": "0a05",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35818",
+   "old": "4204",
+   "new": "0a05",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd3581c",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35824",
+   "old": "7708",
+   "new": "070a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd3582c",
+   "old": "7708",
+   "new": "070a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35834",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd3583c",
+   "old": "7708",
+   "new": "070a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35844",
+   "old": "7708",
+   "new": "070a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35854",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35858",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd358ac",
+   "old": "8708",
+   "new": "170a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd358b4",
+   "old": "7708",
+   "new": "070a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd358bc",
+   "old": "7708",
+   "new": "070a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd358c0",
+   "old": "7a08",
+   "new": "0a0a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd358c4",
+   "old": "7908",
+   "new": "090a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd358c8",
+   "old": "7908",
+   "new": "090a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd358cc",
+   "old": "8708",
+   "new": "170a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd358de",
+   "old": "6a08",
+   "new": "fa09",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd358ec",
+   "old": "1e",
+   "new": "82",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd358f0",
+   "old": "1e",
+   "new": "82",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35988",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35990",
+   "old": "7708",
+   "new": "070a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35998",
+   "old": "7708",
+   "new": "070a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd359a0",
+   "old": "7708",
+   "new": "070a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd359a8",
+   "old": "7708",
+   "new": "070a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd359ac",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd359b4",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd359bc",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd359c4",
+   "old": "7708",
+   "new": "070a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd359f4",
+   "old": "4004",
+   "new": "0805",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35a10",
+   "old": "3c04",
+   "new": "0405",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35a18",
+   "old": "3c04",
+   "new": "0405",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35a24",
+   "old": "8508",
+   "new": "150a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35a2c",
+   "old": "7708",
+   "new": "070a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35a34",
+   "old": "7708",
+   "new": "070a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35a38",
+   "old": "7c08",
+   "new": "0c0a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35a3c",
+   "old": "7908",
+   "new": "090a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35a40",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35a66",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35a76",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35a80",
+   "old": "7e08",
+   "new": "0e0a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35a88",
+   "old": "7708",
+   "new": "070a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35a90",
+   "old": "7708",
+   "new": "070a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35a94",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35a98",
+   "old": "7a08",
+   "new": "0a0a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35aae",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35aba",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35ad8",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35adc",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35aec",
+   "old": "7d08",
+   "new": "0d0a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35af4",
+   "old": "7708",
+   "new": "070a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35afc",
+   "old": "7308",
+   "new": "030a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35b04",
+   "old": "7308",
+   "new": "030a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35b14",
+   "old": "7308",
+   "new": "030a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35b28",
+   "old": "7c08",
+   "new": "0c0a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35b30",
+   "old": "7c08",
+   "new": "0c0a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35b34",
+   "old": "7c08",
+   "new": "0c0a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35b38",
+   "old": "7a08",
+   "new": "0a0a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35b4c",
+   "old": "7d08",
+   "new": "0d0a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35b76",
+   "old": "7608",
+   "new": "060a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35b96",
+   "old": "7308",
+   "new": "030a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35ba0",
+   "old": "7d08",
+   "new": "0d0a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35ba8",
+   "old": "7708",
+   "new": "070a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35bb0",
+   "old": "7308",
+   "new": "030a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35bb8",
+   "old": "7308",
+   "new": "030a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35bc8",
+   "old": "7308",
+   "new": "030a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35bdc",
+   "old": "7c08",
+   "new": "0c0a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35be4",
+   "old": "7c08",
+   "new": "0c0a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35be8",
+   "old": "7c08",
+   "new": "0c0a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35bec",
+   "old": "7a08",
+   "new": "0a0a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35c00",
+   "old": "7d08",
+   "new": "0d0a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35c2a",
+   "old": "7608",
+   "new": "060a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35c4a",
+   "old": "7308",
+   "new": "030a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35c54",
+   "old": "22",
+   "new": "86",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35c5c",
+   "old": "1b",
+   "new": "7f",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35c64",
+   "old": "1b",
+   "new": "7f",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35c68",
+   "old": "1d",
+   "new": "81",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35c6c",
+   "old": "1c",
+   "new": "80",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35c76",
+   "old": "16",
+   "new": "7a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35c8a",
+   "old": "1c",
+   "new": "80",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35c8e",
+   "old": "7008",
+   "new": "000a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35cba",
+   "old": "5401",
+   "new": "8c00",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35d38",
+   "old": "8208",
+   "new": "120a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35d40",
+   "old": "7708",
+   "new": "070a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35d48",
+   "old": "7708",
+   "new": "070a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35d50",
+   "old": "7708",
+   "new": "070a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35d58",
+   "old": "7708",
+   "new": "070a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35d5c",
+   "old": "8208",
+   "new": "120a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35d64",
+   "old": "8208",
+   "new": "120a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35d6c",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35d74",
+   "old": "8108",
+   "new": "110a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35da4",
+   "old": "4004",
+   "new": "0805",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35dc0",
+   "old": "3c04",
+   "new": "0405",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35dc8",
+   "old": "3c04",
+   "new": "0405",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35dd8",
+   "old": "8208",
+   "new": "120a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35de0",
+   "old": "7708",
+   "new": "070a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35de8",
+   "old": "7708",
+   "new": "070a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35df0",
+   "old": "7708",
+   "new": "070a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35df8",
+   "old": "7708",
+   "new": "070a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35dfc",
+   "old": "8208",
+   "new": "120a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35e04",
+   "old": "8208",
+   "new": "120a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35e0c",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35e14",
+   "old": "8108",
+   "new": "110a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35e44",
+   "old": "4004",
+   "new": "0805",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35e60",
+   "old": "3c04",
+   "new": "0405",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35e68",
+   "old": "3c04",
+   "new": "0405",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35e78",
+   "old": "9408",
+   "new": "240a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35e80",
+   "old": "7708",
+   "new": "070a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35e88",
+   "old": "7708",
+   "new": "070a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35e90",
+   "old": "7708",
+   "new": "070a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35e98",
+   "old": "7708",
+   "new": "070a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35e9c",
+   "old": "9408",
+   "new": "240a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35ea0",
+   "old": "8908",
+   "new": "190a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35ea4",
+   "old": "9408",
+   "new": "240a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35eac",
+   "old": "7808",
+   "new": "080a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35eb4",
+   "old": "9308",
+   "new": "230a",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35ee4",
+   "old": "4004",
+   "new": "0805",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35f00",
+   "old": "3c04",
+   "new": "0405",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd35f08",
+   "old": "3c04",
+   "new": "0405",
+   "note": "the picture's place among what the sensor sends"
+  },
+  {
+   "addr": "0xd4f318",
+   "old": "d708",
+   "new": "6b0a",
+   "note": "phase focus table: its last line"
+  },
+  {
+   "addr": "0xd4f588",
+   "old": "cb08",
+   "new": "5f0a",
+   "note": "phase focus table: its last line"
+  },
+  {
+   "addr": "0xd7c01a",
+   "old": "5401",
+   "new": "8c00",
+   "note": "0x7e0, first row"
+  },
+  {
+   "addr": "0xd7c026",
+   "old": "5401",
+   "new": "8c00",
+   "note": "0x7e2, first row"
+  },
+  {
+   "addr": "0xdcc6de",
+   "old": "5401",
+   "new": "8c00",
+   "note": "0x7e0, first row"
+  },
+  {
+   "addr": "0xdcc6f2",
+   "old": "5401",
+   "new": "8c00",
+   "note": "0x7e2, first row"
+  },
+  {
+   "addr": "0xdcd3dc",
+   "old": "08",
+   "new": "04",
+   "note": "0x7e0, timing row"
+  },
+  {
+   "addr": "0xdcd3e0",
+   "old": "a4",
+   "new": "c8",
+   "note": "0x7e0, timing row"
+  },
+  {
+   "addr": "0xdcd3e5",
+   "old": "e3480008",
+   "new": "17140004",
+   "note": "0x7e0, timing row"
+  },
+  {
+   "addr": "0xdcd3ec",
+   "old": "a4",
+   "new": "c8",
+   "note": "0x7e0, timing row"
+  },
+  {
+   "addr": "0xdcd3f1",
+   "old": "e348",
+   "new": "1714",
+   "note": "0x7e0, timing row"
+  },
+  {
+   "addr": "0xdcd3f4",
+   "old": "08",
+   "new": "04",
+   "note": "0x7e2, timing row"
+  },
+  {
+   "addr": "0xdcd3f8",
+   "old": "3c",
+   "new": "90",
+   "note": "0x7e2, timing row"
+  },
+  {
+   "addr": "0xdcd3fd",
+   "old": "97880008",
+   "new": "17140004",
+   "note": "0x7e2, timing row"
+  },
+  {
+   "addr": "0xdcd404",
+   "old": "3c",
+   "new": "90",
+   "note": "0x7e2, timing row"
+  },
+  {
+   "addr": "0xdcd409",
+   "old": "9788",
+   "new": "1714",
+   "note": "0x7e2, timing row"
+  },
+  {
+   "addr": "0xeb64c0",
+   "old": "7008",
+   "new": "000a",
+   "note": "0x7e0, rows"
+  },
+  {
+   "addr": "0xeb64c4",
+   "old": "00",
+   "new": "04",
+   "note": "0x7e0, rows dropped at the end"
+  },
+  {
+   "addr": "0xeb64e6",
+   "old": "7008",
+   "new": "000a",
+   "note": "0x7e2, rows"
+  },
+  {
+   "addr": "0xeb64ea",
+   "old": "00",
+   "new": "04",
+   "note": "0x7e2, rows dropped at the end"
+  },
+  {
+   "addr": "0xeb6ef2",
+   "old": "5401",
+   "new": "8c00",
+   "note": "0x7e0, first row"
+  },
+  {
+   "addr": "0xeb6f00",
+   "old": "5401",
+   "new": "8c00",
+   "note": "0x7e2, first row"
+  },
+  {
+   "addr": "0xeb7134",
+   "old": "2c",
+   "new": "91",
+   "note": "0x7e0, rows read, divided by 4"
+  },
+  {
+   "addr": "0xeb7136",
+   "old": "2c",
+   "new": "91",
+   "note": "0x7e0, rows read, divided by 4"
+  },
+  {
+   "addr": "0xeb7144",
+   "old": "2c",
+   "new": "91",
+   "note": "0x7e2, rows read, divided by 4"
+  },
+  {
+   "addr": "0xeb7146",
+   "old": "2c",
+   "new": "91",
+   "note": "0x7e2, rows read, divided by 4"
+  }
+ ],
+ "matrix": [
+  {
+   "register": "0x11bd9bc",
+   "addr": "0x10cdc77",
+   "old": "40",
+   "new": "60"
+  },
+  {
+   "register": "0x11bd9f8",
+   "addr": "0x10cdd57",
+   "old": "00",
+   "new": "b9"
+  },
+  {
+   "register": "0x11bda00",
+   "addr": "0x10cdd77",
+   "old": "00",
+   "new": "84"
+  },
+  {
+   "register": "0x11bda04",
+   "addr": "0x10cdd87",
+   "old": "00",
+   "new": "02"
+  }
+ ],
+ "record_offsets": [
+  "0x28",
+  "0x2c",
+  "0x31",
+  "0x32",
+  "0x34",
+  "0x38",
+  "0x3d",
+  "0x3e",
+  "0x66",
+  "0x67",
+  "0x6a",
+  "0xb0",
+  "0xb1",
+  "0xb4",
+  "0xbc",
+  "0xbd",
+  "0xc6",
+  "0xc8",
+  "0xe8",
+  "0xe9",
+  "0xea",
+  "0xec",
+  "0xf2",
+  "0xf4",
+  "0xf5",
+  "0xf6",
+  "0xf8",
+  "0xf9",
+  "0xfe",
+  "0xff",
+  "0x10a",
+  "0x10b",
+  "0x11c",
+  "0x11d",
+  "0x120",
+  "0x128",
+  "0x129",
+  "0x132",
+  "0x134",
+  "0x148",
+  "0x154",
+  "0x155",
+  "0x158",
+  "0x160",
+  "0x164"
+ ],
+ "stored_records": {
+  "0x7e0": {
+   "stock": "000000000000010100000000000000000000000000000000000000000000000000000000e007000008000000a40a000000e3480008000000a40a000000e348000600000003000000000000000000000000000000000000000000000000001e00060000000000700800000000000000000000000000000000000000000000000000000000000000000200000015000000010000000000000006000000030000000000000000000000000000000000000061410000b00e000000000000d2930100000000000000a902a90200000000000000102700000000000000000000000000000000000000000084f91e00a9020000000a8200ee078200ee070000000054010000000000000000000054010000000000000000000004000000000061410000b00e0000000000006c490000000000000000a902a9020000000000000010270000000000000000002c00000000000000000000002f9a0000a9020000000a2d0027002d00270000000000a50000000000",
+   "design": "000000000000010100000000000000000000000000000000000000000000000000000000e007000004000000c80a00000017140004000000c80a0000001714000600000003000000000000000000000000000000000000000000000000001e00060000000000000a0000040000000000000000000000000000000000000000000000000000000000020000001500000001000000000000000600000003000000000000000000000000000000000000009d4000007f0e0000000000008d8e0100000000000000b202b2020000000000000010270000000000000000000000000000000000000000005d3b2400b2020000000a8000460980004609000000008c00000000000000000000008c00000000000000000000000400000000009d4000007f0e00000000000077480000000000000000b202b2020000000000000010270000000000000000009100000000000000000000002d980000b2020000000a2d0027002d00270000000000a50000000000"
+  },
+  "0x7e2": {
+   "stock": "000000000000010100000000000000000000000000000000000000000000000000000000e2070000080000003c15000000978800080000003c150000009788000600000003000000000000000000000000000000000000000000000000001e00060000000000700800000000000000000000000000000000000000000000000000000000000000000200000015000000010000000000000006000000030000000000000000000000000000000000000082410000b80e000000000000b69401000000000000004f054f0500000000000000204e000000000000000000000000000000000000000000050b1f004f05000000148200f2078200f2070000000054010000000000000000000054010000000000000000000004000000000082410000b80e000000000000964900000000000000004f054f0500000000000000204e0000000000000000002c0000000000000000000000869a00004f05000000142d0028002d00280000000000a50000000000",
+   "design": "000000000000010100000000000000000000000000000000000000000000000000000000e20700000400000090150000001714000400000090150000001714000600000003000000000000000000000000000000000000000000000000001e00060000000000000a0000040000000000000000000000000000000000000000000000000000000000020000001500000001000000000000000600000003000000000000000000000000000000000000009d4000007f0e0000000000008d8e01000000000000006405640500000000000000204e0000000000000000000000000000000000000000005d3b24006405000000148000460980004609000000008c00000000000000000000008c00000000000000000000000400000000009d4000007f0e000000000000774800000000000000006405640500000000000000204e0000000000000000009100000000000000000000002d9800006405000000142d0027002d00270000000000a50000000000"
+  }
+ }
+}

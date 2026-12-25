@@ -88,8 +88,30 @@ static int coprocessor_reset(struct og_libs *libs, struct og_im *im) __attribute
 /*@HW@*/
 /* ------------------------------------------------------------------ the engine's view of the camera's memory */
 
+/* Up to 4 KB of the coprocessor's memory in one copy, within one of its pages: only to read, as the memory watch has done with this same table on the
+ * camera since 22-Dec-2026. 0: not taken, and then it is read 64 bytes at a time as always. */
+static int page_read(struct og_ctx *ctx, uint32_t at, uint8_t *out, uint32_t len) {
+    const uint32_t line = at & ~63u, skip = at - line, size = (skip + len + 63u) & ~63u;
+    if ((ctx->dmm_phys & 0xfffu) || (line & 0xfffu) + size > 0x1000u || size > OG_DMM_BUF_SIZE) return 0;
+    if (og_sen_dma_transfer(ctx->libs, 0, (uint64_t)line, ctx->dmm_phys, size) != 0) return 0;
+    memcpy(out, ctx->dmm_map + skip, len);
+    return 1;
+}
+/* Whole lines: 64 bytes in each copy, as cp_write() does, without its look at what is going to be written over. The engine has just read them. */
+static int lines_out(struct og_ctx *ctx, uint32_t at, const uint8_t *data, uint32_t len) {
+    ctx->cp_cache_valid = 0;
+    for (uint32_t done = 0; done < len; done += OG_DMA_LINE) {
+        memcpy(ctx->dmm_map, data + done, OG_DMA_LINE);
+        if (og_sen_dma_transfer(ctx->libs, 1, ctx->dmm_phys, (uint64_t)at + done, OG_DMA_LINE) != 0) return OG_ERR_IO;
+    }
+    return OG_OK;
+}
 static int mem_read(void *vctx, uint8_t dom, uint32_t addr, uint8_t *out, uint32_t len) {
     struct og_ctx *ctx = (struct og_ctx *)vctx;
+    if (dom == DOM_CP && len >= OG_DMA_LINE) {                                /* whole lines, as they are now: never what cp_read() keeps of the last one */
+        if (page_read(ctx, addr, out, len)) return OG_OK;
+        ctx->cp_cache_valid = 0;
+    }
     if (dom == DOM_CP) return cp_read(ctx, addr, out, len);
     if (dom == DOM_AVCAM)
         return pread(ctx->fd_mem, out, len, (off_t)(OG_AVCAM_PHYS_BASE + addr)) == (ssize_t)len ? OG_OK : OG_ERR_IO;
@@ -100,16 +122,26 @@ static int mem_read(void *vctx, uint8_t dom, uint32_t addr, uint8_t *out, uint32
 
 static int mem_write(void *vctx, uint8_t dom, uint32_t addr, const uint8_t *data, uint32_t len) {
     struct og_ctx *ctx = (struct og_ctx *)vctx;
+    if (dom == DOM_CP && !(addr & (OG_DMA_LINE - 1u)) && len && !(len & (OG_DMA_LINE - 1u))) return lines_out(ctx, addr, data, len);
     if (dom == DOM_CP) return cp_write(ctx, addr, data, len);
     if (dom == DOM_AVCAM) {
         uint64_t start = OG_AVCAM_PHYS_BASE + (uint64_t)addr;
         uint64_t page = start & ~(OG_PAGE_SIZE - 1ULL);
         uint64_t map_len = ((start + (uint64_t)len + OG_PAGE_SIZE - 1ULL) & ~(OG_PAGE_SIZE - 1ULL)) - page;
-        void *m = mmap(NULL, map_len, PROT_READ | PROT_WRITE, MAP_SHARED, ctx->fd_mem, (off_t)page);
-        if (m == MAP_FAILED) return OG_ERR_MMAP;
+        /* One of the places is an instruction of the driver, which runs at OG_AVCAM_KVA + its place. This camera's instruction cache is VIPT: cleaned
+         * through an address of another colour, the old instruction could stay in it. So the page goes at an address with the same last 16 bits as the
+         * driver's, more than what any way of these caches takes, inside a piece of address space reserved for it. */
+        const uintptr_t colour = 0x10000u;
+        uint8_t *room = mmap(NULL, map_len + colour, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        if (room == MAP_FAILED) return OG_ERR_MMAP;
+        void *m = room + (((uintptr_t)(OG_AVCAM_KVA + (page - OG_AVCAM_PHYS_BASE)) - (uintptr_t)room) & (colour - 1u));
+        if (mmap(m, map_len, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, ctx->fd_mem, (off_t)page) != m) { munmap(room, map_len + colour); return OG_ERR_MMAP; }
         memcpy((uint8_t *)m + (start - page), data, len);
         __asm__ volatile("dsb ish" ::: "memory");
-        munmap(m, map_len);
+        for (uintptr_t at = ((uintptr_t)m + (start - page)) & ~15UL; at < (uintptr_t)m + (start - page) + len; at += 16u)
+            __asm__ volatile("dc cvau, %0\n dsb ish\n ic ivau, %0" :: "r"(at) : "memory");      /* no cache has lines shorter than 16 bytes */
+        __asm__ volatile("dsb ish\n isb" ::: "memory");
+        munmap(room, map_len + colour);
         return OG_OK;
     }
     if (dom == DOM_LIBMPR)
@@ -148,6 +180,8 @@ static int text_is_late(uint32_t mode);
 #define OG_TEXT_STOP  "NO REC - FOTO MODE"
 #define OG_TEXT_PHOTO "FOTO MODE"
 #define OG_TEXT_BACK  "FOTO MODE"
+/* The button in photo mode while the camera still has the picture of movie mode in use: "FOTO MODE" would say to go where one is. */
+#define OG_TEXT_STUCK "SAL DE FOTO + REGRESA"
 
 /*@OSD@*/
 /* ------------------------------------------------------------------ what happened, on the RAM disk only */
@@ -309,7 +343,7 @@ static void write_status_file(const struct og_im *im, uint32_t sysmode, int key_
         g_rules.on, g_rules.clean_pending, g_rules.raw_pending, g_rules.inert, g_last_rc,
         g_on_count, g_off_count, g_fail_count,
         sysmode, OG_KEY_TOGGLE, im->key_count, key_down,
-        !g_rules.on ? "factory" : og_engine_is_aside() ? "aside" : "open gate",
+        !g_rules.on ? "factory" : og_engine_file() < 0 || og_engine_fast() < 0 ? "a mixture" : og_engine_file() == OG_FILE_FACTORY ? "aside" : og_engine_file() == OG_FILE_2560 ? "open gate, 2560" : og_engine_fast() ? "open gate, 100 as well" : "open gate",
         note ? note : "");
     fclose(fp);
     (void)rename(tmp, OG_STATUS_PATH);
@@ -381,6 +415,8 @@ static int report_all(FILE *fp, struct opened *o) {
             c.planes_rc, c.planes.live_stock, c.planes.live_big, c.planes.live_other,
             c.planes.idle_stock, c.planes.idle_big, c.planes.raw_live);
     if (c.record_rc == OG_OK) { if (c.record_state) applied++; else stock++; }
+    if (c.applied[1] && c.raw_state > 0 && c.record_state > 0 && c.applied[OG_STEP_KEPT + 1]) stock = 0;      /* the first steps and the last */
+    fprintf(fp, "set to %s\n", c.record_rc != OG_OK ? "?" : og_engine_region(&o->io) == OG_PAL ? "PAL" : "NTSC");
     fprintf(fp, "STATE=%s\n", (rc != OG_OK || foreign) ? "UNKNOWN" : !applied ? "FACTORY" : !stock ? "OPEN_GATE" : "MIXED");
     return rc == OG_OK && foreign == 0 && sm_ok && key_n > 0;
 }
@@ -599,7 +635,7 @@ static int still_movie(int fd, const struct og_im *im) {
  *
  * It also says when the half press is due: on coming from photo mode, and on coming back to 23.98p from S&Q or from one of those other modes
  * if no button or finger moved just before. The switch between movie and S&Q moves none of them (21 ways out of 21 between photo and movie),
- * and choosing a rate in the menu always does. The owner does not want it on going to S&Q: there he gives one himself, to leave the menu. */
+ * and choosing a rate in the menu always does. The owner does not want it on going to S&Q: there they give one themselves, to leave the menu. */
 #define OG_SENSOR_AT    0x017f2224u     /* the sensor's mode now, high byte first (the author's notes) */
 #define OG_SENSOR_EVERY 2u              /* ticks between two looks: 0.2 s. The watch read 640 bytes twice a second for minutes, recordings included */
 #define OG_SENSOR_LINES 100
@@ -614,23 +650,68 @@ static int still_movie(int fd, const struct og_im *im) {
 #define OG_LEVER        3000            /* ms: the sensor goes to the new mode within this from the dial's turn */
 #define OG_PASS_QUIET   800             /* ms without a button or a finger: the menu is not being used */
 #define OG_ASIDE_WAIT   3               /* looks, 0.6 s: with the menu open the sensor may go through 0x7e2 for less than a second on the way to 0x820 (22-Dec) */
-enum { KIND_NONE, KIND_OURS, KIND_OTHER };
-static int sensor_mode(struct og_libs *libs, struct og_im *im) {
-    struct og_ctx ctx;
-    uint8_t b[4];
-    const int ok = ctx_open(&ctx, libs, im) == OG_OK && cp_read(&ctx, OG_SENSOR_AT, b, sizeof(b)) == OG_OK;
-    ctx_close(&ctx);
-    return ok ? b[0] << 8 | b[1] : -1;
+/* The version that has them all (the author's notes). To what is said above it adds, in 4K at 100 and 120:
+ *
+ * - In PAL, 100p and S&Q at 100 have open gate too, at 3840 x 2560: the sensor's modes for it are ours from the moment the button is pressed.
+ * - In NTSC, S&Q at 120 has it, at 95.904 frames a second, and movie at 120p does not. For the camera both are the same: the sensor's mode, the clocks'
+ *   number and the encoder's entries. What tells them apart is the dial. So the fast set, which is the sensor's two modes with their size and their
+ *   clocks, is ours only while the dial is at S&Q. It changes in photo mode only, where none of it is in use: on the way that by_photo() makes.
+ * - The encoder side has a form for each of the two sizes. It goes by the sensor's mode, as what c300 sets aside does.
+ * - Turned from S&Q to movie at 30 or 60, the sensor stays in its mode and nothing was seen: no half press came. The dial says it. */
+#define OG_CLOCK_AT     0x011f573cu     /* the rate's number now, and at +4 the one asked for (the author's notes) */
+#define OG_CLOCK_FAST   4u              /* that of 120 in NTSC, whose clocks the fast set changes */
+#define OG_BACK_STAY    700             /* ms from the dial's turn from S&Q to movie until the half press, if the sensor stays in its mode */
+#define OG_REC_SETTLE   3000            /* ms from the recording button until the sensor's mode says for sure whether it records */
+#define OG_WAYS_BAD     2               /* ways by photo mode, one after the other, that did not leave the fast set as the dial wants it */
+#define OG_SLOW_STAY    1500            /* ms in S&Q at another rate than 60 (50 in PAL) until it is said, and from one time to the next */
+#define OG_SLOW_AGAIN   8000
+/* The program's own log goes if the camera starts again by itself, and the kernel's stays: one short line each time. */
+static void kernel_line(const char *line, int n) {
+    const int fd = open("/dev/kmsg", O_WRONLY | O_CLOEXEC);
+    if (fd < 0) return;
+    (void)!write(fd, line, (size_t)n);
+    close(fd);
 }
-static int sensor_kind(int mode) {
-    const int m = mode & ~0x2000;                      /* with that bit it is the same one, with active stabilisation */
-    return m == 0x820 || m == 0x8c0 ? KIND_OURS : mode >= 0 && m >= 0x500 && m < 0x1000 ? KIND_OTHER : KIND_NONE;     /* photo mode: 0x5020 */
+#define TO_KERNEL(format, ...) do { \
+    char line_[128]; \
+    const int n_ = snprintf(line_, sizeof(line_), "<4>og-100 t=%lld " format "\n", now_ms(), __VA_ARGS__); \
+    if (n_ > 0 && n_ < (int)sizeof(line_)) kernel_line(line_, n_); \
+} while (0)
+/* The sensor's mode and the two numbers of the clocks, in one look. */
+static int sensor_look(struct og_libs *libs, struct og_im *im, uint32_t clock[2]) {
+    struct og_ctx ctx;
+    uint8_t b[4], c[8];
+    const int ok = ctx_open(&ctx, libs, im) == OG_OK && cp_read(&ctx, OG_SENSOR_AT, b, sizeof(b)) == OG_OK && cp_read(&ctx, OG_CLOCK_AT, c, sizeof(c)) == OG_OK;
+    ctx_close(&ctx);
+    if (!ok) return -1;
+    clock[0] = load_le32(c);
+    clock[1] = load_le32(c + 4);
+    return b[0] << 8 | b[1];
+}
+static int sensor_mode(struct og_libs *libs, struct og_im *im) {
+    uint32_t c[2];
+    return sensor_look(libs, im, c);
+}
+static int g_region = OG_NTSC;                         /* what the camera was set to when open gate went on. It cannot change without starting again */
+static int is_fast(int mode) { return mode >= 0 && (mode & ~0x2002) == 0x7e0; }      /* recording and waiting, with or without active stabilisation */
+/* What the file has to be for this mode of the sensor, with the fast set as it is. -1: not one of movie mode's (in photo mode, 0x5020). */
+static int shape_of(int mode, int fast) {
+    const int m = mode & ~0x2000;
+    if (mode < 0 || m < 0x500 || m >= 0x1000) return -1;
+    if (m == 0x820 || m == 0x8c0) return OG_FILE_4224;
+    return is_fast(mode) && fast > 0 ? OG_FILE_2560 : OG_FILE_FACTORY;
+}
+static uint32_t g_dial;                                /* where the dial was when it was last read in movie mode */
+static int fast_for(uint32_t dial) { return g_region == OG_PAL || dial == OG_DIAL_SQ; }
+static const char *shape_name(int shape) {
+    return shape == OG_FILE_4224 ? OG_ON_SCREEN : shape != OG_FILE_2560 ? "NORMAL 16:9" : g_region == OG_PAL ? OG_ON_SCREEN_100 : OG_ON_SCREEN_96;
 }
 static uint32_t  g_half_given = ~0u;                   /* the going on that has already had its half press */
 static long long g_tell;                               /* since when there is a change to say. 0: none */
 static int       g_aside_fails;
 static int       g_way;                                /* the camera has to go by way of photo mode, when it is quiet */
-static int set_aside(struct og_libs *libs, struct og_im *im, int on, uint32_t mode) {
+/* The two things that change with open gate on, to this. */
+static int set_parts(struct og_libs *libs, struct og_im *im, int fast, int file, uint32_t mode) {
     struct og_ctx ctx;
     struct og_report r;
     const long long t0 = now_ms();
@@ -638,13 +719,20 @@ static int set_aside(struct og_libs *libs, struct og_im *im, int on, uint32_t mo
     int rc = ctx_open(&ctx, libs, im);
     if (rc == OG_OK) {
         struct og_io io = io_of(&ctx);
+        uint8_t c[8];
         io.in_movie = mem_mode_left;
         g_change_mode = mode;
-        rc = og_engine_aside(&io, on, &r);
+        /* The coprocessor goes by the tables of its clocks when it goes from one rate's number to another: they do not change under the one in use. */
+        if (fast != og_engine_fast() && g_region == OG_NTSC && (cp_read(&ctx, OG_CLOCK_AT, c, sizeof(c)) != OG_OK || load_le32(c) == OG_CLOCK_FAST || load_le32(c + 4) == OG_CLOCK_FAST)) {
+            event("the fast set: not now, the clocks are at its number");
+            rc = OG_ERR_IN_MOVIE;
+        } else
+            rc = og_engine_sets(&io, fast, file, &r);
     }
     ctx_close(&ctx);
-    event("shared parts %s: rc=%d cause=%d step=%d addr=0x%08x written=%u restored=%u lost=%u in %lld ms", on ? "OPEN GATE" : "FACTORY",
+    event("parts to fast=%d file=%d: rc=%d cause=%d step=%d addr=0x%08x written=%u restored=%u lost=%u in %lld ms", fast, file,
           rc, r.cause, r.fail_step, r.fail_addr, r.written, r.restored, r.lost, now_ms() - t0);
+    TO_KERNEL("parts fast=%d file=%d rc=%d", fast, file, rc);
     if (rc != OG_OK) { g_aside_fails++; g_last_rc = rc; g_fail_count++; }
     else { g_aside_fails = 0; g_tell = now_ms(); }
     return rc;
@@ -671,92 +759,141 @@ static void text_in_movie(struct og_libs *libs, struct og_im *im, int fd, const 
     show_osd_pill(im, fd, text, color, ms);
     g_text_mode = OG_MODE_PHOTO;
 }
+static int g_ways_bad;                                 /* ways by photo mode that did not leave the fast set as the dial wants it, one after the other */
+/* S&Q at 30 or less with open gate gives a purple file, cut short (22-Dec-2026, C6820), and why is not known. At 60 it is good, and at 50 it is its twin.
+ * The sensor's mode is the same: the clocks' number tells them apart. Said on the screen; nothing else is done. */
+static void tell_slow(struct og_libs *libs, struct og_im *im, int fd, int slow) {
+    static long long since, told;
+    const long long t = now_ms();
+    if (!slow) { since = told = 0; return; }
+    if (!since) since = t;
+    if (t - since < OG_SLOW_STAY || (told && t - told < OG_SLOW_AGAIN)) return;
+    if (!told) event("S&Q at a rate that open gate does not record well: said on the screen");
+    told = t;
+    tally_blink(libs, 3, 80, 80);
+    text_in_movie(libs, im, fd, g_region == OG_PAL ? "NO GRABES: PON SQ 50" : "NO GRABES: PON SQ 60", OG_BAD_COLOR, 2500);
+}
 /* Every turn of the main loop in movie mode with open gate on. `fresh`: movie mode began since the last one, and `photo`: from photo mode.
  * What it gives back is how many ms from now the half press is due, -1: none, or OG_BY_PHOTO. */
 static int follow_sensor(struct og_libs *libs, struct og_im *im, int fd, int fresh, int photo) {
     static struct buttons was, now;
-    static long long began, moved, looked, changed, turned;
-    static uint32_t key, dial;
+    static long long began, moved, looked, changed, turned, backed;                /* backed: when the dial went from S&Q to movie. 0: that is done with */
+    static uint32_t key, had[2];
     static unsigned turns;
-    static int last, due, lines, want, wait;           /* want: 0 aside, 1 open gate, -1 nothing. wait: looks until it is done */
-    if (fresh) { began = moved = looked = changed = now_ms(); dial = 0; turned = 0; last = 0; due = photo; turns = 0; key = 0; was.n = 0; g_aside_fails = 0; want = -1; g_way = 0; }
+    static int last, shape, due, lines, want, wait;    /* shape: what the picture was set up for. want: what the file has to be, -1 nothing. wait: looks until it is done */
+    if (fresh) { began = moved = looked = changed = now_ms(); g_dial = 0; turned = backed = 0; last = 0; shape = -1; due = photo; turns = 0; key = 0; was.n = 0; g_aside_fails = 0; want = -1; g_way = 0; }
     if (buttons_read(fd, im, &now)) {
         const uint32_t k = button_first(&was, &now);
         if (k) { key = k; moved = now_ms(); }
-        if (now.dial && now.dial != dial) { if (dial) turned = now_ms(); dial = now.dial; }
+        if (now.dial && now.dial != g_dial) {
+            if (g_dial) {
+                turned = now_ms();
+                backed = g_dial == OG_DIAL_SQ && now.dial == OG_DIAL_MOVIE ? turned : 0;
+                g_ways_bad = 0;
+                event("the dial: %u, was %u", now.dial, g_dial);
+            }
+            g_dial = now.dial;
+        }
         memcpy(&was, &now, sizeof(was));
     }
     const int look = ++turns % OG_SENSOR_EVERY == 0u;
     int mode = last, before = last, from_photo = 0;
     long long since = looked, t = now_ms();            /* since: the look before this one, in which the sensor was still in the old mode */
     if (look) {
+        uint32_t c[2] = { 0, 0 };
         looked = t;
-        mode = sensor_mode(libs, im);
+        mode = sensor_look(libs, im, c);
         t = now_ms();
-        if (sensor_kind(mode) == KIND_NONE) {          /* it has not left photo mode's yet, or it could not be read */
+        if ((mode != last || c[0] != had[0] || c[1] != had[1]) && lines < OG_SENSOR_LINES && ++lines) {
+            event("sensor 0x%x, was 0x%x, rate number %u, asked for %u, read in %lld ms; last button 0x%03x, %lld ms before", (unsigned)mode, (unsigned)last, c[0], c[1], t - looked, key, t - moved);
+            TO_KERNEL("sensor=%04x clock=%u,%u movie=%d", (unsigned)mode, c[0], c[1], 1);
+        }
+        had[0] = c[0];
+        had[1] = c[1];
+        if (shape_of(mode, 0) < 0) {                   /* it has not left photo mode's yet, or it could not be read */
             if (!due || t - began < OG_NO_SENSOR) return -1;
             due = 0;
             event("sensor 0x%x: not known after %lld ms", (unsigned)mode, t - began);
             return 0;
         }
     }
+    if (!mode) return -1;                              /* no look yet */
     const long long quiet = t - moved;
-    const int ours = sensor_kind(mode) == KIND_OURS, rec = button_down(&now, OG_AH_REC) || (key == OG_AH_REC && moved >= since);
-    if (mode != before) {
+    const int fast = og_engine_fast(), now_shape = shape_of(mode, fast), rec = button_down(&now, OG_AH_REC) || (key == OG_AH_REC && moved >= since);
+    /* Only in 4K at 100 and 120 does the fast set count: movie at 120p with S&Q's, S&Q at 120 with movie's, or a mixture. */
+    const int wrong = is_fast(mode) && g_dial && fast != fast_for(g_dial);
+    if (mode != before || now_shape != shape) {
+        const int shape_before = shape;
         last = mode;
-        changed = t;
-        from_photo = due;
-        due = 0;
-        if (before && sensor_kind(before) != sensor_kind(mode)) {
+        shape = now_shape;
+        if (mode != before) {
+            changed = t;
+            from_photo = due;
+            due = 0;
+        }
+        if (shape_before >= 0 && shape_before != shape) {
             /* Turned to S&Q, the camera sets the picture up by itself: at 60, right after movie mode at 119.88p, the file came out whole and with
-             * its colours without going by way of photo mode (C6862, 22-Dec-2026). Only that case is known. */
-            g_way = !(ours && dial == OG_DIAL_SQ && turned && t - turned < OG_LEVER);
+             * its colours without going by way of photo mode (C6862, 22-Dec-2026). Only that case is known: not the one from 2560 rows. */
+            g_way = !(shape == OG_FILE_4224 && shape_before == OG_FILE_FACTORY && g_dial == OG_DIAL_SQ && turned && t - turned < OG_LEVER);
             if (!g_way) event("by way of photo mode: no need, the dial was turned to S&Q");
         }
-        want = ours == !og_engine_is_aside() ? -1 : ours;
-        wait = ours || from_photo || quiet >= OG_QUIET ? 1 : OG_ASIDE_WAIT;
-        if (lines < OG_SENSOR_LINES && ++lines)
-            event("sensor 0x%x, was 0x%x, read in %lld ms; last button 0x%03x, %lld ms before", (unsigned)mode, (unsigned)before, t - looked, key, quiet);
-        if (want == 1 && rec) {                        /* the encoder is being opened with the factory's places: they stay */
-            event("shared parts: not touched, the recording button came first");
+        want = shape == og_engine_file() ? -1 : shape;
+        wait = shape != OG_FILE_FACTORY || from_photo || quiet >= OG_QUIET ? 1 : OG_ASIDE_WAIT;
+        if (want > 0 && og_engine_file() == OG_FILE_FACTORY && rec) {               /* the encoder is being opened with the factory's places: they stay */
+            event("parts: not touched, the recording button came first");
             want = -1;
         }
     }
-    /* On the way to 16:9 the recording button is no reason to stay out of it: as they are, the camera would stop. */
-    if (want >= 0 && ((want == 0 && rec) || (look && --wait <= 0))) {
-        const int on = want;
+    /* On the way to another size the recording button is no reason to stay out of it: as they are, the camera would stop. */
+    if (want >= 0 && (rec || (look && --wait <= 0))) {
+        const int to = want;
         want = -1;
-        if (set_aside(libs, im, on, OG_MODE_MOVIE) != OG_OK) {
-            if (g_aside_fails < OG_ASIDE_TRIES) { want = on; wait = 1; }      /* again in 0.2 s */
-            else if (!on) {
+        if (set_parts(libs, im, fast, to, OG_MODE_MOVIE) != OG_OK) {
+            if (g_aside_fails < OG_ASIDE_TRIES) { want = to; wait = 1; }      /* again in 0.2 s */
+            else {
                 tally_blink(libs, 5, 80, 80);
                 text_in_movie(libs, im, fd, OG_TEXT_STOP, OG_BAD_COLOR, 2500);
             }
         }
     }
-    if (g_way && (rec || (key == OG_AH_REC && moved >= changed))) {      /* photo mode would cut that recording */
+    if (wrong && !g_way && g_ways_bad < OG_WAYS_BAD) g_way = 1;
+    /* Photo mode would cut a recording. At 100 and 120 the sensor's mode tells it, so the way only waits until it is over; the button is first by a moment.
+     * At the other rates nothing does: then the way is not made. */
+    const int busy = is_fast(mode) && ((mode & ~0x2000) == 0x7e0 || (key == OG_AH_REC && t - moved < OG_REC_SETTLE));
+    if (g_way && !is_fast(mode) && (rec || (key == OG_AH_REC && moved >= changed))) {
         g_way = 0;
         event("by way of photo mode: no, the recording button came first");
     }
-    if (g_way && want < 0 && ours == !og_engine_is_aside() && t - changed >= OG_PASS_AFTER && t - moved >= OG_PASS_QUIET) {
+    if (g_way && !busy && want < 0 && (og_engine_file() == shape || wrong) && t - changed >= OG_PASS_AFTER && t - turned >= OG_PASS_AFTER && t - moved >= OG_PASS_QUIET) {
         g_way = 0;
         return OG_BY_PHOTO;
     }
-    if (mode == before || !ours || g_way || og_engine_is_aside()) return -1;
+    if (g_way || shape == OG_FILE_FACTORY || og_engine_file() != shape) return -1;
+    tell_slow(libs, im, fd, g_dial == OG_DIAL_SQ && shape == OG_FILE_4224 && had[0] == had[1] && had[0] != 0u && had[0] != 1u && had[0] != 6u && had[0] != 7u);
+    if (mode == before) {
+        /* Turned while it records: when that is over. At the slower rates nothing tells it, and the half press only focuses again. */
+        if (backed && busy) backed = t;
+        if (!backed || t - backed < OG_BACK_STAY) return -1;
+        const int theirs = moved >= backed;
+        backed = 0;
+        event("back from S&Q, the sensor still in 0x%x: %s", (unsigned)mode, theirs ? "no half press, a button came first" : "half press");
+        return theirs ? -1 : 0;
+    }
+    const int back = backed != 0;
+    backed = 0;
     if (from_photo && key) { event("half press: none, button 0x%03x came first", key); return -1; }
     const int first = g_on_count != g_half_given ? OG_AH_FIRST : OG_AH_AFTER;
     if (from_photo) return t - began + OG_SOON > first ? OG_SOON : (int)(first - (t - began));
+    if (back) return OG_BACK_AFTER;
     return (mode & ~0x2000) == 0x8c0 && before != 0 && (before & ~0x2000) != 0x8c0 && quiet >= OG_QUIET ? OG_BACK_AFTER : -1;
 }
-/* On the screen and with the lamp, like the button's own: one long blink for 16:9, two short ones for open gate. Not before the camera has gone by
- * way of photo mode, if it has to: it says that everything is ready to record. */
 static void tell_aside(struct og_libs *libs, struct og_im *im, int fd, uint32_t mode) {
     if (!g_tell || (g_way && mode == OG_MODE_MOVIE) || now_ms() - g_tell < OG_TELL_AFTER) return;
     g_tell = 0;
     if (mode != OG_MODE_MOVIE) return;                 /* in photo mode open gate is simply on, as the button left it */
-    const int aside = og_engine_is_aside();
+    const int file = og_engine_file(), aside = file <= OG_FILE_FACTORY;
     tally_blink(libs, aside ? 1 : 2, aside ? 450 : 120, 120);
-    text_in_movie(libs, im, fd, aside ? "NORMAL 16:9" : OG_ON_SCREEN, aside ? 0x49ffu : 0x3f6fu, 1100);
+    text_in_movie(libs, im, fd, shape_name(file), aside ? 0x49ffu : 0x3f6fu, 1100);
 }
 /* By way of photo mode, by itself (the author's notes, "Pasar por foto"). When the rate changes in movie mode between one of open gate's and
  * one of the others, the camera does not set all of the picture up again. On 22-Dec-2026 the owner saw it on their camera: the preview keeps the
@@ -846,16 +983,26 @@ static int by_photo(struct og_libs *libs, struct og_im *im, int fd) {
             in = wait_mode(fd, im, OG_MODE_PHOTO, OG_PASS_GO);
             if (in < 0) ask = g_no_way = 1;
             for (long long t = now_ms(); in >= 0 && left < 0 && now_ms() - t < OG_PASS_SENSOR && !g_stop && mode_now(fd, im) == OG_MODE_PHOTO; nap(2 * OG_AH_LOOK * 1000)) {
-                const int s = sensor_mode(libs, im);
-                if (s >= 0 && s != from && sensor_kind(s) == KIND_NONE) left = now_ms() - t0;
+                uint32_t c[2];
+                const int s = sensor_look(libs, im, c);
+                if (s >= 0 && s != from && shape_of(s, 0) < 0 && c[0] != OG_CLOCK_FAST && c[1] != OG_CLOCK_FAST) left = now_ms() - t0;
             }
-            for (long long t = now_ms(); in >= 0 && now_ms() - t < OG_PASS_STAY && !g_stop && mode_now(fd, im) == OG_MODE_PHOTO; nap(OG_AH_LOOK * 1000)) { }
+            const long long quiet_since = now_ms();
+            if (left >= 0) {
+                const int fast = fast_for(home);
+                (void)set_parts(libs, im, fast, shape_of(from, fast) < 0 ? OG_FILE_4224 : shape_of(from, fast), OG_MODE_PHOTO);
+            }
+            int hand = 0;                              /* the dial was seen out of photo mode since our message: if it is there afterwards, they took it there */
+            for (long long t = quiet_since; in >= 0 && now_ms() - t < OG_PASS_STAY && !g_stop && mode_now(fd, im) == OG_MODE_PHOTO; nap(OG_AH_LOOK * 1000)) {
+                uint32_t w[5], d = 0, b = 0;
+                if (dial_read(fd, im, &d, &b, w) && (d == OG_DIAL_MOVIE || d == OG_DIAL_SQ)) hand = 1;
+            }
             for (int i = 0; i < 3 && back < 0; i++) {
                 uint32_t w[5];
                 const uint32_t mode = mode_now(fd, im);
                 off = mode == OG_MODE_OFF || mode == OG_MODE_STARTING;
                 const int known = dial_read(fd, im, &now, &before, w);
-                theirs = known && now == OG_DIAL_PHOTO && before == OG_DIAL_PHOTO;
+                theirs = known && now == OG_DIAL_PHOTO && (before == OG_DIAL_PHOTO || hand);
                 if (off || theirs) break;
                 if (known && (now == OG_DIAL_MOVIE || now == OG_DIAL_SQ)) home = now;      /* the owner turned it meanwhile */
                 for (int k = 0; k < 20 && dial_send(libs, m, home) != 0; k++) usleep(100000);
@@ -866,10 +1013,14 @@ static int by_photo(struct og_libs *libs, struct og_im *im, int fd) {
         event("by way of photo mode %u: rc=%d, in photo mode after %lld ms, the sensor after %lld, %s again %lld ms after asking for it (%d)%s, %lld ms in all", ways, rc, in, left, home == OG_DIAL_SQ ? "S&Q" : "movie mode", back, sent,
               off ? ", the camera goes off" : theirs ? ", the dial was turned to photo mode" : "", now_ms() - t0);
     }
+    if (is_fast(sensor_mode(libs, im)) && og_engine_fast() != fast_for(home) && ++g_ways_bad >= OG_WAYS_BAD) {
+        event("the fast set is not as the dial wants it after %d ways: it is asked for on the screen", g_ways_bad);
+        ask = 1;
+    }
     if (g_tell) g_tell = now_ms();
     if (ask && !g_stop && still_movie(fd, im)) {
         tally_blink(libs, 3, 80, 80);
-        text_in_movie(libs, im, fd, OG_TEXT_PHOTO, OG_BAD_COLOR, 2500);
+        text_in_movie(libs, im, fd, og_engine_fast() < 0 ? OG_TEXT_STOP : OG_TEXT_PHOTO, OG_BAD_COLOR, 2500);
     }
     return in >= 0 && back >= 0;
 }
@@ -914,6 +1065,7 @@ static void auto_half(struct og_libs *libs, const struct og_im *im, int fd) {
         event("half press %u.%d: rc=%d, down after %lld ms, taken by the application after %lld, up after %lld", ways, press, rc, t1 - t0, taken, now_ms() - t1);
     }
 }
+
 
 
 
@@ -1405,6 +1557,21 @@ static int change_state(struct og_libs *libs, struct og_im *im, int on, uint32_t
         g_change_mode = mode;                              /* the one the rules decided in */
         io.begin = on ? note_put : note_restore;
         if (on) planes_event("before", &io);
+        {
+            uint8_t c[8];
+            if (on) {
+                const int region = og_engine_region(&io);
+                if (region >= 0) g_region = region;    /* if it is neither, the engine finds the same and writes nothing */
+                og_engine_want(fast_for(OG_DIAL_MOVIE), OG_FILE_4224);
+                event("the camera is set to %s", region == OG_PAL ? "PAL" : region == OG_NTSC ? "NTSC" : "neither NTSC nor PAL");
+            }
+            /* As in set_parts(). In photo mode the camera asks for another number, so this is not to be seen; if it is, it waits as for a picture in use. */
+            if (g_region == OG_NTSC && cp_read(&ctx, OG_CLOCK_AT, c, sizeof(c)) == OG_OK && (load_le32(c) == OG_CLOCK_FAST || load_le32(c + 4) == OG_CLOCK_FAST)) {
+                event("the clocks are still at rate number %u, asked for %u", load_le32(c), load_le32(c + 4));
+                rc = OG_ERR_IN_MOVIE;
+            }
+        }
+        if (rc == OG_OK)
         rc = og_engine_run(&io, on, r);
         if (on && rc == OG_OK) planes_event("after", &io);
     }
@@ -1414,6 +1581,7 @@ static int change_state(struct og_libs *libs, struct og_im *im, int on, uint32_t
     event("%s (%s): rc=%d cause=%d step=%d addr=0x%08x written=%u restored=%u lost=%u raw_pending=%d in %lld ms",
           on ? "OPEN GATE" : "FACTORY", why, rc, r->cause, r->fail_step, r->fail_addr,
           r->written, r->restored, r->lost, r->raw_pending, now_ms() - t0);
+    TO_KERNEL("%s %s rc=%d", OG_RATE_TEXT, on ? "on" : "off", rc);
     return rc;
 }
 
@@ -1428,6 +1596,7 @@ static void say_result(struct og_libs *libs, struct og_im *im, int fd_im_ro, int
     } else {
         char text[32];
         snprintf(text, sizeof(text), (rc == OG_ERR_ROLLBACK_FAILED) ? OG_TEXT_BATT : (rc == OG_ERR_LEFT_HALF) ? OG_TEXT_BACK :
+                 (rc == OG_ERR_IN_MOVIE) ? OG_TEXT_STUCK :
                  (rc == OG_ERR_IN_MOVIE) ? OG_TEXT_PHOTO : OG_TEXT_NO ": %d", -rc);
         tally_blink(libs, 5, 80, 80);
         show_osd_pill(im, fd_im_ro, text, OG_BAD_COLOR, 2500);
@@ -1675,13 +1844,15 @@ int main(int argc, char **argv) {
         if (was_movie >= 0 && movie != was_movie && g_rules.on) {
             event("%s movie mode with open gate applied", movie ? "entered" : "left");
             count_planes = !movie;
+            if (!movie) g_aside_fails = 0;             /* what could not be written in movie mode is tried again here, where it does no harm */
         }
         if (movie && g_rules.on) {
             g_half_after = follow_sensor(&libs, &im, fd_im_ro, was_movie != 1 || g_anew, photo_before || g_anew);
             g_anew = g_half_after == OG_BY_PHOTO && by_photo(&libs, &im, fd_im_ro);
             if (g_half_after >= 0) auto_half(&libs, &im, fd_im_ro);
-        } else if (photo && g_rules.on && og_engine_is_aside() && !look && !blind && g_rules.settle >= OG_SETTLE_TICKS && !g_rules.hold && g_aside_fails < OG_ASIDE_TRIES)
-            (void)set_aside(&libs, &im, 1, OG_MODE_PHOTO);
+        } else if (photo && g_rules.on && (og_engine_file() != OG_FILE_4224 || og_engine_fast() != fast_for(g_dial)) && !look && !blind && g_rules.settle >= OG_SETTLE_TICKS && !g_rules.hold && g_aside_fails < OG_ASIDE_TRIES) {
+            if (set_parts(&libs, &im, fast_for(g_dial), OG_FILE_4224, OG_MODE_PHOTO) == OG_OK) g_ways_bad = 0;
+        }
         tell_aside(&libs, &im, fd_im_ro, sysmode);
         was_movie = movie;
         if (count_planes && photo && g_rules.settle >= OG_SETTLE_TICKS && !g_rules.hold) {   /* read only, not during the switch, nor while the button is held */
@@ -1743,8 +1914,13 @@ int main(int argc, char **argv) {
             write_status_file(&im, sysmode, 0, "stopped");
             return leave(0);
         }
+        static int said;                                   /* that it has to go to photo mode: then it is also said when it is done */
         if (what == OG_DO_WARN) {
             tally_blink(&libs, 3, 80, 80);
+            if (movie && g_rules.clean_pending) {          /* switched on again in movie mode, or a change cut in half: the light alone does not say it */
+                said = 1;
+                text_in_movie(&libs, &im, fd_im_ro, OG_TEXT_STOP, OG_BAD_COLOR, 2500);
+            }
             if (photo && g_rules.fails >= OG_FAILS_WARN) show_osd_pill(&im, fd_im_ro, OG_TEXT_BATT, OG_BAD_COLOR, 2500);   /* it has tried by itself, and cannot */
         }
         if (what == OG_DO_APPLY && !still_here()) what = OG_DO_NOTHING;          /* it has gone: no open gate, and no note for it */
@@ -1757,6 +1933,7 @@ int main(int argc, char **argv) {
             if (rc != OG_OK) g_fail_count++;
             else if (on) g_on_count++;
             else g_off_count++;
+            if (said && !on && rc == OG_OK) { asked = 1; said = 0; }
             if (asked) say_result(&libs, &im, fd_im_ro, on, rc);
             look = OG_SETTLE_TICKS;                        /* for these seconds nobody was looking at the mode value */
             tries = 0;

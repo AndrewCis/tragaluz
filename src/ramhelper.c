@@ -37,7 +37,11 @@
 #define SIDE_LOCK      "/tmp_wbshd/" SIDE_NAME ".lock"
 #define SIDE_PATH      "/tmp_wbshd/" SIDE_NAME "_watch.txt"
 
+#if defined(OG_DAEMON_LEN) && OG_DAEMON_LEN >= 75000u   /* it is read back whole, with room to see that it does not go on */
+static uint8_t g_buf[OG_DAEMON_LEN + 1000u];
+#else
 static uint8_t g_buf[75000];
+#endif
 
 
 static int put_on_ram_disk(void) {

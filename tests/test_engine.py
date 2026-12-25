@@ -28,7 +28,16 @@ def jumps(m):
 def setup(dlls):
     for r, p in dlls.items():
         lib = C.CDLL(p)
+        if r in H.ALL:                                        # its other states, and all that goes from one to another: test_tables.py
+            lib.og_engine_run = with_want(lib, lib.og_engine_run)
         W[r] = (lib, H.Memory(r))
+
+
+def with_want(lib, real):
+    def go(io, on, report):
+        lib.og_engine_want(0, 1)                               # to_state() leaves the bytes of that form: here the engine is told, in the camera it wrote them
+        return real(io, on, report)
+    return go
 
 
 def run(lib, m, on):
@@ -46,9 +55,16 @@ def to_state(m, on):
             m.poke(d, a, bytes(m.new[d][a:a + n]))
 
 
+def places(m):
+    """The places as they are written. reference() of the version with everything is cut elsewhere."""
+    if m.rate not in H.ALL:
+        return m.ref
+    return [(x[0], x[-1], x[1]) for x in H.table_rows(m.rate)[1]] + [(d, a, n) for d, a, n in m.ref if n == 0x170 or a == 0x2580150]
+
+
 def mixture(m, to, pick):
     """Some places in the other state, as after a wake-up or a killed program. Never the hot pixel word without its code."""
-    for d, a, n in m.ref:
+    for d, a, n in places(m):
         if pick() or (d == H.CP and H.in_cave(a) and to is m.new):
             m.poke(d, a, bytes(to[d][a:a + n]))
 
@@ -124,7 +140,13 @@ def plain(rate):
     rc, r = run(lib, m, 0)
     assert rc == H.OK and r.raw_pending == 0 and r.written == 1 and m.equals(m.stock)
     # it comes into use in the middle of a put back, seconds after the look at the start
-    for at in (1, 300, n - len(pieces(m)) - 2 - len(jumps(m))):                       # up to the write just before it
+    ats = (1, 300, n - len(pieces(m)) - 2 - len(jumps(m)))                            # up to the write just before it
+    if m.rate in H.ALL:                                                              # the sensor's places go line by line: as many writes as there are
+        to_state(m, 1)
+        m.arm()
+        assert run(lib, m, 0)[0] == H.OK and m.equals(m.stock)
+        ats = (1, m.writes // 2, m.writes - 2)
+    for at in ats:
         to_state(m, 1)
         real = m._write
 
@@ -209,7 +231,7 @@ def faults(job):
             if on:
                 mixture(m, m.new, lambda: rnd.random() < .5)
             else:                                            # the memory holds open gate: the code must stay where it is
-                for d, a, n in m.ref:
+                for d, a, n in places(m):
                     if not (d == H.CP and H.in_cave(a)) and rnd.random() < .5:
                         m.poke(d, a, bytes(m.stock[d][a:a + n]))
         before = m.snapshot()
@@ -313,7 +335,9 @@ def started_again(rate):
 
 def error_then_start(job):
     """The other way round: a read fails, and the coprocessor starts again while that is being undone. At any read and any write
-    from there on, the jump never goes back without its code, and its code never goes while the jump is there."""
+    from there on, the jump never goes back without its code, and its code never goes while the jump is there. One case nobody can avoid: the
+    restart falls in the very write of the jump, after the last look at its code. Then the next write is the one that takes it out, within ten
+    operations. It is tried on purpose in every version (24-Dec-2026: until then it was left to chance, which had never picked it)."""
     rate, on, part = job
     lib, m = W[rate]
     real_r, real_w = m._read, m._write
@@ -321,7 +345,7 @@ def error_then_start(job):
     run(lib, m, on)
     reads, n = m.reads, 0
     words = jumps(m)
-    at = {"bad": 0, "start": 0, "ops": 0, "gone": False}
+    at = {"bad": 0, "start": 0, "ops": 0, "gone": False, "race": 0, "jump": 0}
     wrong = []
 
     def step():
@@ -339,16 +363,35 @@ def error_then_start(job):
     def w(c, dom, a, data, ln):
         step()
         rc = real_w(c, dom, a, data, ln)
-        if dom == H.CP and any(m.mem[H.CP][j:j + 4] == m.new[H.CP][j:j + 4] for j in words) and H.caves(m.mem) != H.caves(m.new):
+        alone = [j for j in words if m.mem[H.CP][j:j + 4] == m.new[H.CP][j:j + 4]] if H.caves(m.mem) != H.caves(m.new) else []
+        if at["race"] and (alone or at["ops"] - at["race"] > 10):
+            wrong.append((on, dict(at), hex(a), "it stayed"))
+        at["race"] = 0
+        if alone == [a] and dom == H.CP and at["ops"] == at["start"]:
+            at["race"] = at["ops"]
+            raced.append(a)
+        elif dom == H.CP and alone:
             wrong.append((on, dict(at), hex(a)))
+        if on and dom == H.CP and a in words and C.string_at(data, 4) == bytes(m.new[H.CP][a:a + 4]):
+            at["jump"] = at["ops"]
         return rc
+    raced = []
     rnd = random.Random(part)
     total = reads + m.writes
     io = H.Io(None, H.Io.RD(r), H.Io.RD(w), m.io.in_movie)
-    for _ in range(220):
+    picks = []
+    if on:                                                     # where the last jump goes in, without any failure: the restart falls there
+        to_state(m, 0)
+        m.arm()
+        assert lib.og_engine_run(C.byref(io), 1, C.byref(H.Report())) == H.OK and at["jump"] and not wrong
+        picks = [(0, at["jump"]), (at["jump"] - 8, at["jump"])]   # in c300 the second falls in the last look, which is longer there: no jump at all
+    for i in range(220):
         to_state(m, not on)
         bad = rnd.randrange(total // 2, total + 1)
-        at.update(bad=bad, start=bad + rnd.choice((1, 2, 3, 5, 8, 13, rnd.randrange(1, total))), ops=0, gone=False)
+        start = bad + rnd.choice((1, 2, 3, 5, 8, 13, rnd.randrange(1, total)))
+        if i < len(picks):
+            bad, start = picks[i]
+        at.update(bad=bad, start=start, ops=0, gone=False, race=0)
         m.arm()
         rep = H.Report()
         rc = lib.og_engine_run(C.byref(io), on, C.byref(rep))
@@ -357,6 +400,7 @@ def error_then_start(job):
             assert m.equals(m.stock if on else m.new), dict(at)
         assert run(lib, m, 0)[0] == H.OK and m.equals(m.stock), "and the next put back clears it"
         n += 1
+    assert not on or raced, "the restart in the very write of the jump was not tried"
     return n
 
 
@@ -427,7 +471,8 @@ def short_visit(rate):
         run(lib, m, on)
         asks = m.asks
         noted = [0]                                            # the question after which the crash note is asked for
-        for at in [0, *range(1, 300), *range(300, asks, 16)]:
+        top = 400 if rate in H.ALL else 300                   # it looks at more places before the first write
+        for at in [0, *range(1, top), *range(top, asks, 16)]:
             to_state(m, not on)
             left, notes, since, wrong = [0], [], [0], []
 
@@ -449,7 +494,7 @@ def short_visit(rate):
             rc = lib.og_engine_run(C.byref(io), on, C.byref(rep))
             assert not any(wrong), "the mode is asked right before the note, with nothing read in between"
             if not at:
-                assert rc == H.OK and len(notes) == 1 and 200 < notes[0] < 299 < asks, (rc, notes, asks)
+                assert rc == H.OK and len(notes) == 1 and 200 < notes[0] < top - 1 < asks, (rc, notes, asks)
                 noted = notes
                 continue
             assert rc == (H.HALF if m.writes else H.IN_MOVIE) and (at > noted[0] + 1) == bool(m.writes), (on, at, rc, asks)
@@ -492,7 +537,7 @@ def every_record(rate):
             to_state(m, on)
             m.poke(H.CP, a, bytes(other[H.CP][a:a + 0x170]))
             rc, r = run(lib, m, on)
-            assert (rc, r.written) == (H.OK, 1) and m.equals(m.new if on else m.stock), (rate, i, on, rc, r.written)
+            assert (rc, r.written) == (H.OK, int(H.records(rate)[i]["stock"] != H.records(rate)[i]["design"])) and m.equals(m.new if on else m.stock), (rate, i, on, rc, r.written)
     m.reset()
     return len(H.records(rate))
 
@@ -519,7 +564,7 @@ def pixels(rate):
     go = lambda on: lib.og_engine_run(C.byref(io), on, C.byref(H.Report()))
     words, cave = jumps(m), pieces(m)
     k = len(words)
-    assert k == (3 if rate == "c300" else 1) and len(cave) == (9 if rate == "c300" else 6)
+    assert k == (3 if rate in H.ASIDE else 1) and len(cave) == (16 if rate in H.ALL else 9 if rate == "c300" else 6)
     assert go(1) == H.OK and seen[-len(cave) - k:] == cave + words, "code first, the words last of all"
     seen.clear()
     assert go(0) == H.OK and seen[:k] == words[::-1] and not set(seen) & set(cave), "the words first of all, the code stays"
@@ -715,7 +760,7 @@ def aside_lost(rate):
 
 def main():
     t0 = time.time()
-    dlls = {r: str(H.build_dll("engine", ["src/og_engine.c"], r, ["-DOG_ASIDE"] if r == "c300" else [])) for r in sys.argv[1:] or H.EVERY}
+    dlls = {r: str(H.build_dll("engine", ["src/og_engine.c"], r, ["-DOG_ASIDE"] if r == "c300" else ["-DOG_ASIDE", "-DOG_SETS"] if r in H.ALL else [])) for r in sys.argv[1:] or H.EVERY}
     with ProcessPoolExecutor(int(os.environ.get("OG_ENGINE_WORKERS", 6 if len(dlls) > 1 else 2)), initializer=setup, initargs=(dlls,)) as ex:
         base = {r: ex.submit(plain, r) for r in dlls}
         lostf = {r: ex.submit(lost, r) for r in dlls}
