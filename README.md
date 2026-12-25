@@ -83,7 +83,7 @@ Everything runs from RAM, and everything in these two tables was done that way o
 | PAL in XAVC HS and XAVC S-I; Full HD in PAL; S&Q at 120 in files of 30p and 60p | Not tested |
 | Movie in XAVC S-I at 23.98p and 29.97p | Not tested |
 | HDMI monitor with open gate on | Not tested |
-| `3-status.cmd` | Changed for this version. It has run only in the simulated camera |
+| The three `.cmd` files of this repository with a real camera | Not tested by the author, who sends the same check and the same program with a loader of their own, on top of the same USB code. Until 25 December 2026 two files were missing here and the three stopped with an error before they reached the camera |
 
 On the computer, the real ARM64 files run instruction by instruction against a simulated camera, with failed reads and writes at every step, card changes, power cuts and random use.
 
