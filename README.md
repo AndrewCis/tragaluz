@@ -63,6 +63,7 @@ Everything runs from RAM, and everything in these two tables was done that way o
 | From one size to another by itself | 11 of 11 times, 2.1 to 2.4 seconds each |
 | Switching on with C1 | 1.7 s in NTSC and 2.1 s in PAL, once the button has been held |
 | Longest clip | 28 seconds, at 100p |
+| `1-check`, `2-load` and `3-status`, from a fresh download of this repository | all three worked, one after the other, with the camera set to NTSC, and open gate came on. Copies older than commit 99fab62, of 25 December 2026, lack two files and stop before they reach the camera: download it again |
 
 **The versions before it, 18 to 25 December 2026.** At 24, 30 and 60p this one writes the same values as they did, but these tests have not been repeated with it.
 
@@ -83,7 +84,6 @@ Everything runs from RAM, and everything in these two tables was done that way o
 | PAL in XAVC HS and XAVC S-I; Full HD in PAL; S&Q at 120 in files of 30p and 60p | Not tested |
 | Movie in XAVC S-I at 23.98p and 29.97p | Not tested |
 | HDMI monitor with open gate on | Not tested |
-| The three `.cmd` files of this repository with a real camera | Not tested by the author, who sends the same check and the same program with a loader of their own, on top of the same USB code. Until 25 December 2026 two files were missing here and the three stopped with an error before they reached the camera |
 
 On the computer, the real ARM64 files run instruction by instruction against a simulated camera, with failed reads and writes at every step, card changes, power cuts and random use.
 
