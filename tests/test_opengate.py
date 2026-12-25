@@ -5,9 +5,11 @@
 import contextlib
 import io
 import json
+import re
 import shutil
 import sys
 import tempfile
+import types
 from pathlib import Path
 
 import emu as E
@@ -39,10 +41,11 @@ def without_rehearse(answers):
     from pmca.usb.driver.generic import libusb
     from pmca.usb.sony import isSonyMscCamera  # noqa: F401
     assert libusb.MscContext and libusb.VendorSpecificContext
+    O.time = types.SimpleNamespace(sleep=lambda _s: None)       # the wait for a real camera to settle
     real, reports, info, sha = service.connect, O.REPORTS, b"stands in for the camera's DeviceInfo.xml", O.DEVICE_INFO_SHA
     with tempfile.TemporaryDirectory() as folder:
         O.REPORTS = Path(folder)
-        for mode, answer in answers.items():
+        def step(mode, answer, files=None, fault=None):
             cameras = []
 
             def connect(session):
@@ -50,7 +53,7 @@ def without_rehearse(answers):
                 O.DEVICE_INFO_SHA = O.hashlib.sha256(info).hexdigest()
                 msc = ct1_sim.SimDriver("msc")
                 service.phase_a(session, msc)
-                cameras.extend((msc, O.make_sim(O.R.library(), {"/usr/share/pmbp/DeviceInfo.xml": info})))
+                cameras.extend((msc, O.make_sim(O.R.library(), {"/usr/share/pmbp/DeviceInfo.xml": info, **(files or {})}, fault)))
                 return cameras[1]
 
             service.connect, out = connect, io.StringIO()
@@ -59,12 +62,33 @@ def without_rehearse(answers):
                     rc = O.main([mode])
             finally:
                 service.connect, O.DEVICE_INFO_SHA = real, sha
-            assert rc == 0 and "DONE." in out.getvalue(), out.getvalue()[-1500:]
-            assert not cameras[0].unexpected and not cameras[1].unexpected and cameras[1].loads == 1 and "/tmp/jiritsu/libJit.so" not in cameras[1].fs
+            for d in O.REPORTS.glob("CT6_2*"):                 # two steps in the same second would ask for the same folder
+                d.rename(O.REPORTS / f"CT6_step{len(list(O.REPORTS.iterdir()))}_{d.name[4:]}")
+            assert not cameras[0].unexpected and not cameras[1].unexpected
+            assert re.search(r"--[a-z]", out.getvalue()) is None, "it names an option that is not here"
+            return rc, cameras[1], out.getvalue()
+
+        for mode, answer in answers.items():
+            rc, camera, out = step(mode, answer)
+            assert rc == 0 and "\nDONE." in out, out[-1500:]
+            assert camera.loads == 1 and "/tmp/jiritsu/libJit.so" not in camera.fs
             saved = [f for f in O.REPORTS.glob("CT6_*/readcheck_result.txt") if f.read_bytes() == answer]
             assert len(saved) == 1, "the report is saved"
+
+        # what it finds in the camera: its own report of the step before goes; anything of another tool stays as it was, nothing is sent, and it says what to do
+        report, lib = "/tmp_wbshd/readcheck_result.txt", "/tmp/jiritsu/libJit.so"
+        rc, camera, out = step("load", answers["load"], {report: answers["check"]})
+        assert rc == 0 and camera.loads == 1 and camera.fs[report] == answers["load"], out[-1500:]
+        for path, words in ((report, "The cable has to be out"), (lib, "Taking the battery out does not remove it")):
+            for mode, answer in answers.items():
+                rc, camera, out = step(mode, answer, {path: b"another tool's"})
+                assert rc == 1 and camera.loads == 0 and camera.fs[path] == b"another tool's" and words in out and "NOT COMPLETED." in out, out[-1500:]
+        rc, camera, out = step("check", answers["check"], fault="sticky")       # the file that was sent cannot be deleted; the next run does it
+        assert "it deletes the file first" in out and lib in camera.fs
+        rc, camera, out = step("check", answers["check"], {lib: camera.fs[lib]})
+        assert rc == 0 and lib not in camera.fs, out[-1500:]
         O.REPORTS = reports
-    print("PASS  the three steps without --rehearse, down to the USB port")
+    print("PASS  the three steps without --rehearse, down to the USB port, also with something left in the camera")
 
 
 def main():

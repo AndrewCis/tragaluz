@@ -102,14 +102,14 @@ py -3.12 -m venv .venv
 
 ## Use
 
-If another version is loaded, or you have used another open gate tool, take the battery out for 10 seconds first. Unplug the cable and plug it back in between steps.
+If another version is loaded, or you have used another open gate tool, take the battery out for 10 seconds first, **with the USB cable unplugged**: with it in, the camera may stay powered and keep everything. Unplug the cable and plug it back in between steps.
 
 1. **Check** (reads only): `1-check.cmd` must say `COMPAT=YES` and `DONE`. If it does not, stop there and open an issue.
 2. **Load into RAM**: `2-load.cmd` must say `DONE`.
 3. Unplug, go to photo mode, wait 5 seconds and hold C1.
 4. **Status** (reads only, optional): `3-status.cmd` saves a report of what the program did.
 
-To remove it: take the battery out for 10 seconds.
+To remove it: unplug the USB cable and take the battery out for 10 seconds.
 
 ### Before you shoot
 

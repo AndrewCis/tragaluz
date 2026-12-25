@@ -65,6 +65,39 @@ class SavedHere:
     __hash__ = None
 
 
+# What the kit says when it stops, where it names options of its own script that are not here, and what to do with this one.
+PLAIN = (
+    ("a result file is already on the RAM disk",
+     "the camera's memory still has a report from another tool, or from another copy of this one. Nothing was changed. Unplug the USB cable, switch the "
+     "camera off, take the battery out for 10 seconds and start again from 1-check. The cable has to be out: with it in, the camera may keep its memory. "
+     "That also removes the program, if it was loaded"),
+    ("a libJit.so is already on the service partition",
+     "another tool left its own file in the camera's service folder. It was left alone, and nothing was changed. Taking the battery out does not remove it: "
+     "use the tool that put it there, or open an issue with the folder that is named below"),
+    ("THE LIBRARY MAY STILL BE ON THE SERVICE PARTITION",
+     "!! The file that was sent may still be in the camera's service folder. The camera does not run it by itself. Unplug the cable, plug it back in and run "
+     "1-check from this same folder: it deletes the file first"),
+)
+
+
+def plain(text):
+    return next((mine for theirs, mine in PLAIN if text and theirs in text), text)
+
+
+class Session(c.Session):
+    """The kit's, with those three messages in plain words. The kit's own go to transcript.jsonl, for whoever reads the report."""
+
+    def say(self, text):
+        if plain(text) != text:
+            self.log("kit", text=text)
+        super().say(plain(text))
+
+    def finish(self, status, error=None):
+        if plain(error) != error:
+            self.log("kit", text=error)
+        return super().finish(status, plain(error))
+
+
 def manifest() -> dict:
     return json.loads((DIST / "manifest.json").read_text(encoding="utf8"))
 
@@ -157,7 +190,7 @@ def main(argv=None) -> int:
     R.CLEAR_SHA = SavedHere(REPORTS)
     REPORTS.mkdir(exist_ok=True)
     raw, exchanged = b"", False
-    with c.Session(f"og4224_{MODES[a.command][0]}", test="CT6") as session:
+    with Session(f"og4224_{MODES[a.command][0]}", test="CT6") as session:
         session.results.update(firmware=FIRMWARE, model=MODEL, which=a.command, library_sha256=R.LIB_SHA256,
                                pc={"platform": platform.platform(), "python": sys.version.split()[0]})
         inner = SlowRead(service.connect(session))
@@ -171,7 +204,7 @@ def main(argv=None) -> int:
     if raw:
         print("\n" + raw.decode("utf8", "replace"))
     ok = exchanged and went_well(a.command, raw)
-    print("DONE." if ok else "NOT COMPLETED. If you are in doubt, take the battery out for 10 seconds: that removes the program.")
+    print("DONE." if ok else "NOT COMPLETED. If you are in doubt, unplug the cable and take the battery out for 10 seconds: that removes the program.")
     print(f"Saved in {session.dir}. Unplug the cable and plug it back in before another step.")
     return 0 if ok else 1
 
