@@ -60,7 +60,7 @@ NOW = (f"startBTCore.sh now sha256={FACT}", "the script's blocks: 365239 365240"
 GOOD = {
     "look": ("read-only partition (0 = it can be written): 0", *NOW),
     "trial-1": ("taken away=1", *NOW),
-    "trial-2": ("the same bytes written on the script's block, and read back=1", *NOW),
+    "trial-2": ("the same bytes written on the script's first block, and read back=1", *NOW),
     "trial-3": (f"startBTCore.sh installed sha256={LINE}", *NOW),
     "uninstall": (f"startBTCore.sh sha256={FACT}", "the program is not on /setting any more", YES),
     "install": (f"startBTCore.sh installed sha256={LINE}", f"program installed sha256={PROGRAM}", YES),
@@ -80,14 +80,14 @@ RAM = ("  sha256=" + PROGRAM, "running from /tmp_wbshd/og4224/opengated", "OPEN 
 
 def the_files():
     holes = {n for n, h in MAN["helpers"].items() if h["holes"]}
-    assert holes == set(MAN["installer"]) and {P.STEPS[s][0] for s in P.STEPS} == set(MAN["helpers"]) == set(MAN["installer"]) | set(MAN["rescue"])
+    assert holes == set(MAN["installer"]) - {"status"} and {P.STEPS[s][0] for s in P.STEPS} == set(MAN["helpers"]) == set(MAN["installer"]) | set(MAN["rescue"])
     for n, h in MAN["helpers"].items():
         b = lib(n)
         assert len(b) == h["bytes"] and P.hashlib.sha256(b).hexdigest() == h["sha256"], n
         for at, what in h["holes"]:
             assert b[at:at + S.LENGTH] == bytes(S.LENGTH), (n, at, what)
     # sent to the camera with their holes empty, by mistake, they write nothing. This camera's script is a stand-in, or your own
-    for n in sorted(holes - {"look", "status"}):
+    for n in sorted(holes - {"look"}):
         with contextlib.closing(E.World("t300")) as w:
             w.files["/tmp_wbshd/opengated"] = bytearray((H.ROOT / "build/t300/opengated_lean").read_bytes())
             before = bytes(w.files[BT])
@@ -108,9 +108,9 @@ def the_script():
         if E.OWN is None:
             return
         made = S.fill(DIST, MAN, E.OWN, out)
-        for n in MAN["installer"]:
+        for n in made:
             assert P.hashlib.sha256((out / MAN["helpers"][n]["file"]).read_bytes()).hexdigest() == MAN["helpers"][n]["filled_sha256"], n
-        assert len(made) == 7
+        assert len(made) == 6 and "status" not in made
         for what in ("byte", "digits", "hole", "sum"):
             there, j = Path(d) / what, json.loads(json.dumps(MAN))
             shutil.copytree(DIST, there)
@@ -127,6 +127,42 @@ def the_script():
                 h["sha256"] = "0" * 64
             assert refused(S.fill, there, j, E.OWN, Path(d) / "other"), what
         assert not (Path(d) / "other").exists()
+
+
+def another_version_was_here():
+    """The files filled in with an earlier version of this folder, or damaged. With your script saved beside them they are made again, without the camera: with
+    a start line in place `look` could not bring it, and `uninstall` has to go. Without it, `look` goes with the empty one and the others ask for it."""
+    real = P.YOURS, P.REPORTS
+    with tempfile.TemporaryDirectory() as d, tempfile.TemporaryDirectory() as there:
+        P.YOURS, P.REPORTS = Path(d), Path(there)
+        try:
+            for n in ("look", "install", "uninstall"):
+                (P.YOURS / MAN["helpers"][n]["file"]).write_bytes(b"of another version")
+            assert P.file_for("status")[0].parent == DIST, "that one needs no script, and can always go"
+            h = MAN["helpers"]["look"]
+            assert P.file_for("look") == (DIST / h["file"], h["sha256"])
+            for s in ("install", "uninstall"):
+                assert refused(P.file_for, s), s
+            (P.YOURS / "startBTCore.sh").write_bytes(b"not the factory one")
+            assert refused(P.file_for, "uninstall") and P.file_for("look")[1] == h["sha256"]
+            if E.OWN is not None:
+                (P.YOURS / "startBTCore.sh").write_bytes(E.OWN)
+                for s, n in (("uninstall", "uninstall"), ("look", "look"), ("install", "install")):
+                    assert P.file_for(s) == (P.YOURS / MAN["helpers"][n]["file"], MAN["helpers"][n]["filled_sha256"]), s
+                with contextlib.closing(E.World("t300")) as w:    # and only with the report of an earlier `look`, or of a `copy`
+                    for n, raw in (("look", w.usb(P.file_for("look")[0].read_bytes(), raw=True)), ("kit", None)):
+                        P.YOURS = Path(there) / ("installer " + n)
+                        saved = P.REPORTS / f"CT6_20261225T000000Z_og4224_{n}"
+                        saved.mkdir()
+                        (saved / "readcheck_result.txt").write_bytes(raw or b"a copy")
+                        was, P.rescue_copy.opened = P.rescue_copy.opened, lambda raw: {"zone_clear": bytes(31 * 1024) + E.OWN + bytes(33 * 1024 - S.LENGTH)}
+                        try:
+                            assert P.file_for("uninstall")[0].parent == P.YOURS and (P.YOURS / "startBTCore.sh").read_bytes() == E.OWN, n
+                        finally:
+                            P.rescue_copy.opened = was
+                        (saved / "readcheck_result.txt").unlink()
+        finally:
+            P.YOURS, P.REPORTS = real
 
 
 def the_words():
@@ -224,6 +260,28 @@ def the_order():
             keep("belt-off", "WARNING: the belt is still on")
             assert P.belt_is_on(root), "in doubt, it is on"
             quiet(P.show, root)
+        with tempfile.TemporaryDirectory() as folder:              # who already used the installer that wrote in the script's other block
+            root = Path(folder)
+            for s in ("look", "copy", "trial-1"):
+                keep(s)
+            keep("status", *RAM)
+            other = "0" * 64
+            old = report("trial-2").replace(b"first block", b"block")
+            d = root / "CT6_20261225T900000Z_og4224_trialsame"
+            d.mkdir()
+            (d / "readcheck_result.txt").write_bytes(old)
+            n = itertools.count(900001)
+            assert P.ladder(root) == ["look", "copy", "trial-1"] and not P.other_line(root), "a trial of the other block does not count"
+            for lines, step in (((f"startBTCore.sh installed sha256={other}", *NOW), "trial-3"),
+                                ((f"startBTCore.sh installed sha256={other}", f"program installed sha256={PROGRAM}", YES), "install"),
+                                (("startBTCore.sh: WITH THE START LINE OF ANOTHER VERSION", f"  sha256={other}", *GOOD["status"][2:]), "status")):
+                keep(step, *lines)
+                assert P.other_line(root) and "`uninstall`" in P.next_step(root) and all("`uninstall`" in lacks(s)[0] and len(lacks(s)) == 1 for s in ("trial-1", "trial-2", "trial-3", "install")), step
+                assert lacks("uninstall") == [], "and that one can always go"
+                keep("uninstall")
+                assert not P.other_line(root) and P.next_step(root).endswith("Then `trial-2`") and "`uninstall`" not in " ".join(lacks("trial-2")), step
+            keep("trial-3")
+            assert not P.other_line(root)
     finally:
         P.rescue_copy.why_not = real
     print("PASS  the steps go in their order; one that goes wrong takes back the ones after it; and the writes on /usr ask for the belt")
@@ -285,7 +343,7 @@ def the_refusals():
         for s in ("trial-1", "trial-2", "trial-3", "install", "belt-on", "belt-trial", "compare", "mend"):
             rc, out, sent = step(s)
             assert rc == 2 and sent == [] and "this is missing" in out and "Nothing was sent" in out, (s, out)
-        assert "Run `look` first" in refused(step, "uninstall") and "Run `look` first" in refused(step, "status")
+        assert "Run `look` first" in refused(step, "uninstall") and "an earlier `look` or `copy`" in refused(step, "uninstall")
         rc, out, sent = step("belt-off")                       # the phrase was not typed
         assert rc == 2 and sent == [] and "Nothing was sent" in out
         typed.append("BELT OFF")
@@ -464,5 +522,5 @@ def the_rescue():
 
 
 if __name__ == "__main__":
-    for f in (the_files, the_script, the_words, the_order, the_refusals, the_ram_test, the_whole_way, the_rescue):
+    for f in (the_files, the_script, another_version_was_here, the_words, the_order, the_refusals, the_ram_test, the_whole_way, the_rescue):
         f()

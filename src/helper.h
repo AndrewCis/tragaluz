@@ -144,6 +144,26 @@ UNUSED static int same(const uint8_t *a, const uint8_t *b, uint64_t n) {
     return 1;
 }
 #ifdef OG_BT_MARK_AT
+#ifdef OG_BT_LAST_MARK_AT
+/* A script of ours, known by its digest with the digits of the program's sum as zeros, wherever they are in it. By its digest, and not beside the
+ * one that this helper carries: `look` also goes with that place empty. */
+UNUSED static void sha256(const uint8_t *data, uint64_t len, uint8_t out[32]);
+UNUSED static int ours_but_the_digits(const uint8_t *s, uint32_t at, const uint8_t want[32]) {
+    static uint8_t b[OG_BT_INPLACE_LEN];
+    uint8_t sha[32];
+    for (uint32_t i = 0; i < OG_BT_INPLACE_LEN; i++) {
+        const int hex = (s[i] >= '0' && s[i] <= '9') || (s[i] >= 'a' && s[i] <= 'f'), digit = i - at < OG_BT_MARK_LEN;
+        if (digit && !hex) return 0;
+        b[i] = digit ? 0 : s[i];
+    }
+    sha256(b, OG_BT_INPLACE_LEN, sha);
+    return same(sha, want, 32);
+}
+/* The script with the start line of another build of this program: where it goes now, or in the last sector, where it was until 25-Dec-2026. */
+UNUSED static int start_line_of_another(const uint8_t *s) {
+    return ours_but_the_digits(s, OG_BT_MARK_AT, OG_BT_ANY_SHA256) || ours_but_the_digits(s, OG_BT_LAST_MARK_AT, OG_BT_LAST_SHA256);
+}
+#else
 /* The script with the start line of another build of this program: every byte is ours but the digits of the program's sum. */
 UNUSED static int start_line_of_another(const uint8_t *s) {
     for (uint32_t i = 0; i < OG_BT_INPLACE_LEN; i++) {
@@ -152,6 +172,7 @@ UNUSED static int start_line_of_another(const uint8_t *s) {
     }
     return 1;
 }
+#endif
 #endif
 UNUSED static int contains(const uint8_t *hay, uint64_t n, const char *needle) {
     uint64_t m = 0;

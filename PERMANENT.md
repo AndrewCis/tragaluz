@@ -15,9 +15,16 @@ This page is for people who want to review the installer, and for whoever decide
 Two things in the camera's permanent memory:
 
 1. **A new file, `/setting/opengated`.** The same program as the RAM version, byte for byte: the installer does not carry it, it takes the one that `2-load` left in the camera's RAM and checks its SHA-256.
-2. **One line in `/usr/bin/startBTCore.sh`**, Sony's 1,475-byte script that starts Bluetooth. It keeps its length. The line starts the program only if the program's file is whole (its MD5). Only the last 512-byte sector of the script changes; the write is 1 KB, straight on the disk `/dev/nflasha15`.
+2. **One line in `/usr/bin/startBTCore.sh`**, Sony's 1,475-byte script that starts Bluetooth. It keeps its length. The line starts the program only if the program's file is whole (its MD5). Only the first 512-byte sector of the script changes; the write is 1 KB, straight on the disk `/dev/nflasha15`.
 
-**The camera's own main program begins in the same 4 KB of memory as that script.** That is why the steps below look at the neighbours before and after each write.
+**Why the first sector.** The script takes two blocks of 1 KB. The second one is in the same 4 KB of memory as the beginning of the camera's own main program, and without that program the camera does not start. The first one has beside it, in its 4 KB and in its 8 KB, only the end of a file with data for programmers that is never loaded. So if the power goes during the write and the memory loses that whole piece:
+
+| The piece lost is of | What is damaged, by the layout of firmware 2.02 |
+|---|---|
+| 4 or 8 KB | the script, so Bluetooth does not start, and data that nothing loads. The camera should still switch on |
+| 16 KB or more | also the camera's main program. **It would not switch on**, and only the belt brings it back |
+
+We do not know which of the two is this camera's chip. The first installer published here (commit b937224, 25 December 2026) wrote in the second block. This one writes in the first. If you had already used the other one: bring its `reports` folder here, run `uninstall`, which recognises the older line and takes it off, and then every step again from `look`. The steps below look at the neighbours before and after each write.
 
 What you get: the program is there after every battery change, without a cable. Every start is still normal 16:9. **Open gate still has to be switched on with C1**, every time.
 
@@ -30,6 +37,7 @@ What you get: the program is there after every battery change, without a cable. 
 | Sony's updater, asked for by our mark (the "belt") | the author's ZV-E1, 25 Dec 2026, **with a healthy system** | it started, and with the card in it reinstalled 2.02 whole, in 3 min 20 s |
 | Installing, updating, uninstalling, starting | a simulated camera, with a failure at each read and write | 88 scenes and every single failure: none left a script that is neither Sony's nor ours without saying so |
 | The power going at any moment | a virtual camera with Sony's own published 2.02 kernel and the disk layout of a real ZV-E1 | 5,233 different ways of being left, writes in order and out of order: none left a damaged disk or script. Also 236 failed writes, and 30 repairs |
+| The whole bad day: belt on, install, the power goes and the 4 MB around the script are lost | the same virtual camera, with Sony's real system disks and the updater of the author's camera | the updater put back the five system disks, each one byte for byte Sony's, and `uninstall` cleaned what was left |
 | The installer without Sony's script, filled in on your PC | on the computer | byte for byte the files that were tested |
 
 | **Not known** | |
@@ -66,7 +74,7 @@ Open `permanent.cmd` in this folder. It shows what is done and what comes next, 
 | 6 | `belt-trial` | **yes** | puts the updater's mark and takes it off. A few seconds |
 | 7 | `trial-1` | **yes** | a small file on `/setting`, written and taken away |
 | 8 | `belt-on` | **yes** | from here on, a power cut ends in Sony's updater |
-| 9 | `trial-2` | **yes** | the same bytes the script already has, written again in their place |
+| 9 | `trial-2` | **yes** | the same bytes that the script's first block already has, written again in their place |
 | 10 | `trial-3` | **yes** | the start line, without the program: it starts nothing |
 | 11 | `belt-off` | **yes** | **always before the battery comes out** |
 | 12 | cable out, battery out 10 s, switch on, try Bluetooth, `status` | no | did the camera start well with our line in its script? |
@@ -92,6 +100,8 @@ Steps 6 to 15 ask you to type a phrase. `uninstall` asks for nothing: getting ou
 ## About Sony's script
 
 The installer needs `startBTCore.sh`, which is Sony's and is not here. The files in `dist/permanent/` have holes where it goes. `look` reads it from **your** camera, `tools/start_script.py` checks that it is the factory one of 2.02 and fills the holes, and the result has to match the SHA-256 of the files that were tested. The completed files stay in `reports/installer/`: do not share them. Sent with their holes empty, by mistake, they write nothing.
+
+Keep the whole `reports` folder while anything of this is in the camera. With the start line in place, `look` can no longer read the factory script, and `uninstall` takes it from there: from `reports/installer/`, or from the report of an earlier `look` or `copy`.
 
 ## What to review
 

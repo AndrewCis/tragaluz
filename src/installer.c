@@ -11,8 +11,10 @@
  * Two things change on the flash: the new file /setting/opengated, and one line inside /usr/bin/startBTCore.sh,
  * the script that starts Bluetooth. That line runs the program only if the file is there and whole (its MD5).
  *
- * /usr is never made writable. The script takes two blocks of 1 KB of its partition, and all of the change is in the second, which
+ * /usr is never made writable. The script takes two blocks of 1 KB of its partition, and all of the change is in one of them, which
  * nothing else shares: that block is found on the disk itself, compared with what the file says, and written there directly, alone.
+ * Which one, OG_BT_BLOCK says. In t300 it is the first: on this camera's disk the second shares its 4 KB with the beginning of im.elf, the
+ * main program, and the first with the end of /usr/bin/checkServerCert, which is data for programmers and is never loaded.
  * Neither the head of the file system, nor its tables, nor the script's entry are written.
  *
  * A failed install attempts to restore the original bytes. Only a matching final
@@ -53,6 +55,18 @@ static int program_ready(void) {
 #define BT_DISK       "/dev/nflasha15"        /* what is mounted on /usr; a name for the partition as the camera deciphers it */
 #define BT_BLOCK      1024
 #define HEAD          1024u                   /* what of the script is in its first block */
+#ifndef OG_BT_BLOCK
+#define OG_BT_BLOCK   1                       /* the versions before t300: the line goes in the second */
+#endif
+#if OG_BT_BLOCK
+#define OTHER_SAME(s) same(s, OG_BT_INPLACE, HEAD)
+#define OTHER_BLOCK   "first"
+#define ITS_BLOCK     "block"
+#else
+#define OTHER_SAME(s) same((s) + HEAD, OG_BT_INPLACE + HEAD, OG_BT_STOCK_SIZE - HEAD)
+#define OTHER_BLOCK   "second"
+#define ITS_BLOCK     "first block"          /* said in the report: a trial of the other one does not count for this one */
+#endif
 #define O_DIRECT      0x10000                 /* arm64: from the flash and to it, not through the kernel's memory */
 #define O_RDWR        2
 #define O_SYNC        0x101000
@@ -177,7 +191,7 @@ static int absent(const char *path) {
     return fd == -2;                                   /* ENOENT, and no other error */
 }
 static int g_harm = 0;                       /* something else is not as it was */
-/* Is everything beside the script as it was before the first write? What gives an error is as bad as what changed: in the same 4 KB is the
+/* Is everything beside the script as it was before the first write? What gives an error is as bad as what changed: next to the script is the
  * beginning of im.elf, the camera's main program, and without it the camera does not start. Until 23-Dec-2026 an error there was only a
  * note and the step passed for good (found by Gemini Neon). A moment's trouble is no alarm: it is looked at three times. */
 static int unharmed(void) {
@@ -359,7 +373,7 @@ static void last_words(void) {
         if (g_done) { out_s(g_done); if (g_fd >= 0) blink_tally(g_blinks); }
     }
 }
-/* The whole script: of its two blocks, the ones that differ. Between the factory script and ours that is the second alone. Then it is
+/* The whole script: of its two blocks, the ones that differ. Between the factory script and ours that is one alone. Then it is
  * read as the file, from the flash, both ways; and nothing around may have changed. */
 static int bt_put(const uint8_t *bytes, const uint8_t sha[32]) {
     static uint8_t want[BT_BLOCK];
@@ -489,7 +503,7 @@ static void install(void) {
     }
     if (!was_stock && !was_ours) { out_s("!! ABORT: startBTCore.sh is not a known version, nothing written\n"); return; }
     if (!script_matches_disk(g_stock)) { out_s("!! ABORT: direct read not confirmed, nothing written\n"); return; }
-    if (!same(g_stock, OG_BT_INPLACE, HEAD)) { out_s("!! ABORT: the start line would change the first block too, nothing written\n"); return; }
+    if (!OTHER_SAME(g_stock)) { out_s("!! ABORT: the start line would change the " OTHER_BLOCK " block too, nothing written\n"); return; }
     if (!ready_to_write(g_stock)) return;
     const int64_t room = setting_room();
     out_num("free bytes on /setting=", room);
@@ -651,7 +665,7 @@ static int factory_and_found(void) {
      * the others. There is no line of ours in it to compare with yet. It is read as it is in the file, not as the compiler knew it. */
     if (*(const volatile uint8_t *)OG_BT_INPLACE == 0) { out_s("note: this copy has no start line in it\n"); return ready_to_write(g_script); }
 #endif
-    if (!same(g_script, OG_BT_INPLACE, HEAD)) { out_s("!! ABORT: the start line would change the first block too, nothing written\n"); return 0; }
+    if (!OTHER_SAME(g_script)) { out_s("!! ABORT: the start line would change the " OTHER_BLOCK " block too, nothing written\n"); return 0; }
     return ready_to_write(g_script);
 }
 
@@ -725,15 +739,15 @@ static void run(void) {
     static uint8_t b[BT_BLOCK];
     if (!factory_and_found()) return;
     if (g_fd < 0) return;
-    copy(b, g_was[1], BT_BLOCK);
-    const int put = put_block(1, b, 1), whole = bt_put(g_script, OG_BT_STOCK_SHA256);
-    out_num("the same bytes written on the script's block, and read back=", put);
+    copy(b, g_was[OG_BT_BLOCK], BT_BLOCK);
+    const int put = put_block(OG_BT_BLOCK, b, 1), whole = bt_put(g_script, OG_BT_STOCK_SHA256);
+    out_num("the same bytes written on the script's " ITS_BLOCK ", and read back=", put);
     if (put && whole && !g_harm) g_done = "OUTCOME: TRIAL_SAME_DONE\n";
     else out_s("!! ABORT: that block did not do as asked\n");
     g_final = OG_BT_STOCK_SHA256;
 }
 #define LEVEL "72"
-#define TITLE "trial 2, the same bytes on the script's block"
+#define TITLE "trial 2, the same bytes on the script's " ITS_BLOCK
 
 #elif MODE == TRIAL_LINE
 static void run(void) {

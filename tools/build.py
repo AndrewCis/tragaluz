@@ -6,9 +6,9 @@
     python -X utf8 tools/build.py --check    build, and fail unless the result is byte for byte what dist/ had before
     python -X utf8 tools/build.py --script reports/installer/startBTCore.sh
                                              after a change in the sources: with your own camera's start-up script, works out again what
-                                             the seven helpers with holes have to be once they are filled in (tools/filled.json)
+                                             the six helpers with holes have to be once they are filled in (tools/filled.json)
 
-dist/t300 has the three helpers of the RAM version. dist/permanent has the ones of the installer and of the rescue (PERMANENT.md). Seven of
+dist/t300 has the three helpers of the RAM version. dist/permanent has the ones of the installer and of the rescue (PERMANENT.md). Six of
 those need the camera's start-up script, which is Sony's: they are built with filler in its place, and the filler is then set to zeros.
 tools/start_script.py fills them in, on your PC, with the script read from your own camera."""
 from __future__ import annotations
@@ -104,8 +104,10 @@ def compiled(name: str, src: str, extra: list[str], where: Path, headers: Path) 
 
 
 def filler(which: str) -> bytes:
-    """As long as the start-up script and with its first letter, which the compiler looks at, and nothing else of it."""
-    return (b"#" + b"".join(hashlib.sha256(f"tragaluz filler {which} {i}".encode()).digest() for i in range(47)))[:script.LENGTH]
+    """As long as the start-up script, and of it only the first letter of each of its two blocks, which the compiler puts inside the code."""
+    b = bytearray((b"#" + b"".join(hashlib.sha256(f"tragaluz filler {which} {i}".encode()).digest() for i in range(47)))[:script.LENGTH])
+    b[1024] = b'g'[0]
+    return bytes(b)
 
 
 def permanent(lean: bytes, own: bytes | None) -> dict:
@@ -127,7 +129,11 @@ def permanent(lean: bytes, own: bytes | None) -> dict:
     sha = "".join("    " + ",".join(f"0x{x:02x}" for x in bytes.fromhex(sums["line_sha256"])[i:i + 16]) + ",\n" for i in (0, 16))
     line = re.sub(r"(_SHA256\[32\] = \{\n).*?\};", lambda m: m[1] + sha + "};", line, flags=re.S)
     (BUILD / "og_bt_inplace.h").write_text(head + f"#define OG_BT_MARK_AT  {script.MARK_AT}u      /* the first digits of the program's MD5 in it */\n"
-                                           f"#define OG_BT_MARK_LEN {script.MARK_LEN}u\n" + line, encoding="utf8", newline="\n")
+                                           f"#define OG_BT_MARK_LEN {script.MARK_LEN}u\n#define OG_BT_BLOCK    0        /* which of the script's two blocks changes */\n"
+                                           f"static const uint8_t OG_BT_ANY_SHA256[32] = {{{', '.join(f'0x{x:02x}' for x in bytes.fromhex(script.ANY))}}};\n"
+                                           f"#define OG_BT_LAST_MARK_AT {script.OLDER_MARK_AT}u  /* a line of the first installer published here, in the last sector */\n"
+                                           f"static const uint8_t OG_BT_LAST_SHA256[32] = {{{', '.join(f'0x{x:02x}' for x in bytes.fromhex(script.OLDER))}}};\n"
+                                           + line, encoding="utf8", newline="\n")
     label = BUILD / "label"
     label.mkdir(exist_ok=True)
     body = (BUILD / "body_config.h").read_text(encoding="utf8")
@@ -153,7 +159,7 @@ def permanent(lean: bytes, own: bytes | None) -> dict:
             said[n]["filled_sha256"] = sums["helpers"][n]
     if own is not None:
         FILLED.write_text(json.dumps(sums, indent=1) + "\n", encoding="utf8", newline="\n")
-        print(f"{FILLED.name} is new: what the seven helpers have to be once they are filled in. They have not run on any camera.")
+        print(f"{FILLED.name} is new: what the six helpers have to be once they are filled in. They have not run on any camera.")
     picture = re.search(r'#define OG_PICTURE\s+"([^"]+)"', body)[1]
     man = {"picture": picture, "label": LABEL, "body": "ZV-E1 2.02", "program_sha256": program, "factory_sha256": script.FACTORY, "line_sha256": sums["line_sha256"],
            "line_digits": digits.decode(), "installer": list(INSTALLER), "rescue": list(RESCUE), "helpers": said}

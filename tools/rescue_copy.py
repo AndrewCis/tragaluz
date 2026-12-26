@@ -59,6 +59,12 @@ def opened(raw: bytes) -> dict:
             "head": p["cabeza_cruda"][1][:2048], "head_clear": head[:2048], "script": (hits[0] * 1024 - place) // 4096, "ciphered": ciphered, "place": place, "zone_clear": clear}
 
 
+def script(raw: bytes) -> bytes:
+    """The factory script, from a copy of this camera."""
+    zone = opened(raw)["zone_clear"]
+    return next(b for i in range(0, len(zone), 1024) if hashlib.sha256(b := zone[i:i + LENGTH]).hexdigest() == FACTORY)
+
+
 def why_not(raw: bytes) -> str | None:
     """Why this copy does not serve, or None."""
     try:

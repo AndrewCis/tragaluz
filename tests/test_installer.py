@@ -66,6 +66,14 @@ class Whole(Cam, T.Whole):
     """The same, for a whole day of use."""
 
 
+def block_of(rate):
+    """Which of the script's two blocks the start line changes, and so the only one that is written: 0 or 1."""
+    a, b = E.stock_bt(rate), hook(rate)
+    changed = {i // 1024 for i in range(len(a)) if a[i] != b[i]}
+    assert len(changed) == 1 and len({i // 512 for i in range(len(a)) if a[i] != b[i]}) == 1, "one sector of one block"
+    return changed.pop()
+
+
 def checks_only_read(rate):
     with Cam(rate) as w:
         for mode, out in (("compat", "COMPAT=YES"), ("status", "OUTCOME: STATUS_CHECK_DONE")):
@@ -265,18 +273,54 @@ def usr_already_writable(rate):
 
 
 def only_its_block(rate):
-    """Of all of the flash of /usr, one block is written: the script's second. Not once is /usr made writable."""
+    """Of all of the flash of /usr, one block of the script is written: in t300 the first, which has nothing of im.elf in its 4 KB (nor in its 8),
+    and in the versions before it the second. Not once is /usr made writable."""
+    k = block_of(rate)
+    assert k == (0 if rate in FROM_RAM else 1) and (E.UsrDisk.BLOCKS[k] // 8 == BESIDE // 8) == bool(k)
     with Cam(rate) as w:
         w.usr.tail[-500:] = bytes(range(250)) * 2              # whatever is after the end of the script stays
         tail = bytes(w.usr.tail)
         for step, n in (("install", 1), ("install", 1), ("uninstall", 2), ("uninstall", 2)):
             r = w.usb(so(rate, step))
-            assert "_DONE" in r and "!!" not in r and "the script's blocks: 365239 and 365240" in r or n == 2 and w.usr.log == [1, 1], r
-            assert w.usr.log == [1] * n and bytes(w.usr.tail) == tail and not w.usr_rw and "usr rw" not in w.flash_log, (step, w.usr.log)
+            assert "_DONE" in r and "!!" not in r and ("the script's blocks: 365239 and 365240" in r or n == 2), r
+            assert w.usr.log == [k] * n and bytes(w.usr.tail) == tail and not w.usr_rw and "usr rw" not in w.flash_log, (step, w.usr.log)
         w.files[BT][10] ^= 1                                   # damaged in the first block too: then both go back
         w.files[BT][1100] ^= 1
         r = w.usb(so(rate, "uninstall"))
-        assert "PERMANENT_UNINSTALL_DONE" in r and w.usr.log == [1, 1, 1, 0] and bytes(w.files[BT]) == E.stock_bt(rate) and bytes(w.usr.tail) == tail, (r, w.usr.log)
+        assert "PERMANENT_UNINSTALL_DONE" in r and w.usr.log == [k, k, 1, 0] and bytes(w.files[BT]) == E.stock_bt(rate) and bytes(w.usr.tail) == tail, (r, w.usr.log)
+    line, at = hook(rate), 100 if k else 1300                  # a script to install that would also change the other block: not one byte of it is written
+    for step in ("trialline", "install"):
+        lib = so(rate, step)
+        assert lib.count(line) == 1
+        with Cam(rate) as w:
+            w.files[IN_RAM] = bytearray(ours(rate))
+            r = w.usb(lib.replace(line, line[:at] + bytes([line[at] ^ 1]) + line[at + 1:]))
+            assert "block too, nothing written" in r and "OUTCOME" not in r and w.usr.log == [] and bytes(w.files[BT]) == E.stock_bt(rate), r
+
+
+def writes_that_count_short(rate):
+    """The kernel takes fewer bytes than it was given, and says so: once, or every time. Never is that called done, never is the script left cut, and
+    never are there more than four writes."""
+    real, k = E.Process.sys_pwrite, block_of(rate)
+    for step in ("trialsame", "trialline", "install"):
+        for n in (0, 250, 512, 1000):
+            for times in (1, 99):
+                full = []
+
+                def short(p, fd, buf, size, at):
+                    full.append(len(full) >= times)
+                    if full[-1]:
+                        return real(p, fd, buf, size, at)
+                    p.w.usr.write(at, p.rd(buf, n))
+                    return n
+                with Cam(rate) as w, patch.object(E.Process, "sys_pwrite", short):
+                    r = w.usb(so(rate, step))
+                    now, factory = bytes(w.files[BT]), E.stock_bt(rate)
+                    assert full and len(full) <= 4 and now in (factory, hook(rate)), (step, n, times, full, r)
+                    assert "OUTCOME" not in r or (full[-1] and now == (factory if step == "trialsame" else hook(rate))), (step, n, times, r)
+                    assert "OUTCOME" in r or now == factory, (step, n, times, r)
+                    if times == 99:
+                        assert "OUTCOME" not in r and "!!" in r, (step, n, r)
 
 
 def not_the_disk_expected(rate):
@@ -314,7 +358,7 @@ def not_the_disk_expected(rate):
 def one_step_at_a_time(rate):
     """What goes before installing: look, a small file, the same bytes, the line alone, and back to the factory's."""
     with Cam(rate) as w:
-        stock, n = E.stock_bt(rate), 0
+        stock, n, k = E.stock_bt(rate), 0, block_of(rate)
         files = {p: bytes(b) for p, b in w.files.items() if not p.startswith("/tmp_wbshd")}
         now = lambda: {p: bytes(b) for p, b in w.files.items() if not p.startswith("/tmp_wbshd")}
         r = w.usb(so(rate, "look"), raw=True)
@@ -326,9 +370,9 @@ def one_step_at_a_time(rate):
         r = w.usb(so(rate, "trialfile"))
         assert "OUTCOME: TRIAL_FILE_DONE" in r and "!!" not in r and now() == files and w.usr.log == [] and w.flash_log == ["create /setting/og_trial", "write /setting/og_trial", "unlink /setting/og_trial"], (r, w.flash_log)
         r = w.usb(so(rate, "trialsame"))
-        assert "OUTCOME: TRIAL_SAME_DONE" in r and "!!" not in r and now() == files and w.usr.log == [1], (r, w.usr.log)
+        assert "OUTCOME: TRIAL_SAME_DONE" in r and "!!" not in r and now() == files and w.usr.log == [k], (r, w.usr.log)
         r = w.usb(so(rate, "trialline"))
-        assert "OUTCOME: TRIAL_LINE_DONE" in r and "!!" not in r and w.usr.log == [1, 1] and bytes(w.files[BT]) == hook(rate) and DAEMON not in w.files, r
+        assert "OUTCOME: TRIAL_LINE_DONE" in r and "!!" not in r and w.usr.log == [k, k] and bytes(w.files[BT]) == hook(rate) and DAEMON not in w.files, r
         w.battery_out()
         w.wait(12)
         assert not w.running() and "WITH THE START LINE\n" in w.usb(so(rate, "status"))
@@ -337,7 +381,7 @@ def one_step_at_a_time(rate):
             r = w.usb(so(rate, step))
             assert "is not the factory one, nothing written" in r and "_DONE" not in r and w.flash_log[n:] == [], r
         r = w.usb(so(rate, "uninstall"))
-        assert "PERMANENT_UNINSTALL_DONE" in r and "!!" not in r and now() == files and w.usr.log == [1, 1, 1], r
+        assert "PERMANENT_UNINSTALL_DONE" in r and "!!" not in r and now() == files and w.usr.log == [k, k, k], r
         w.installed()
         r = w.usb(so(rate, "trialline"))
         assert "is not the factory one" in r and len(w.running()) == 1, r
@@ -360,7 +404,7 @@ def trials_that_fail(rate):
             hits = []
             w.on_flash = lambda o, p, d: True if (o, p) != ("write", BT) or hits.append(1) or len(hits) > 1 else d[:700] + bytes([d[700] ^ 1]) + d[701:]
             r = w.usb(so(rate, step))
-            assert "did not read back as written" in r and "_DONE" in r and w.usr.log == [1, 1], (step, r)
+            assert "did not read back as written" in r and "_DONE" in r and w.usr.log == [block_of(rate)] * 2, (step, r)
     for step in ("trialsame", "trialline", "install"):         # the write takes something beside it
         with Cam(rate) as w:
             def beside(o, p, d):
@@ -371,7 +415,7 @@ def trials_that_fail(rate):
             r = w.usb(so(rate, step))
             assert "DANGER: something else changed on /usr" in r and "Do NOT switch the camera off" in r and "SCRIPT_VERIFIED=YES" not in r and "OUTCOME" not in r, (step, r)
 
-BESIDE = 365242                                                 # the first block of im.elf, the camera's own main program: in the same 4 KB as the one written
+BESIDE = 365242                                                 # the first block of im.elf, the camera's own main program: in the same 4 KB as the script's second block
 
 
 def beside_cannot_be_read(rate):
@@ -502,7 +546,7 @@ def own_block_and_the_last_try(rate):
             def flash(o, p, d):
                 if (o, p) == ("write", BT):
                     tries.append(1)
-                    w.usr.bad = {365240: None} if len(tries) == 1 else {}
+                    w.usr.bad = {E.UsrDisk.BLOCKS[block_of(rate)]: None} if len(tries) == 1 else {}
                 return True
             w.on_flash = flash
             r = w.usb(so(rate, step))
@@ -1117,18 +1161,19 @@ def nth(op, path, numbers):
     return Files(fault)
 
 
-def short_script_write(size):
-    """Only the first bytes of the start-up script are written; every later write of it fails. The two scripts differ in the last of
-    the three sectors only, so a cut that leaves a bad script has to fall inside it."""
+def short_script_write(rate):
+    """Only the first bytes of the start-up script are written; every later write of it fails. The two scripts differ in one of the
+    three sectors only, so a cut that leaves a bad script has to fall inside it."""
     real, calls = E.UsrDisk.write, []
-    a, b = E.stock_bt("t300"), hook("t300")
-    assert a[:1024] == b[:1024] and not {a[:size] + b[size:], b[:size] + a[size:]} & {a, b}, "a cut here damages nothing"
+    a, b, k = E.stock_bt(rate), hook(rate), block_of(rate)
+    size = 1200 if k else 250
+    assert not {a[:size] + b[size:], b[:size] + a[size:]} & {a, b}, "a cut here damages nothing"
 
     def short(d, at, data):
         calls.append(at)
         if len(calls) > 1:
             raise E.Err(E.EIO)
-        return real(d, at, data[:size - 1024])
+        return real(d, at, data[:size - 1024 * k])
     return patch.object(E.UsrDisk, "write", short)
 
 
@@ -1154,7 +1199,7 @@ def advice_with_a_bad_script(rate):
         w.wait(30)
         real = mode_unreadable(w)
         w.wait(.7)
-        with short_script_write(1200):
+        with short_script_write(rate):
             r = w.usb(so(rate, "uninstall"))
         assert "DANGER" in r and "take the battery out" not in r and "OUTCOME" not in r, r
         w.on_flash = lambda op, path, _: (op, path) != ("write", BT)
@@ -1167,7 +1212,7 @@ def advice_with_a_bad_script(rate):
 def report_lost(rate):
     """The report breaks off before anything permanent: then nothing permanent is done. One write of it that fails is repeated."""
     for k in (8, 9, 12, 20, 21, 22, 23):
-        with Cam(rate) as w, nth("write", REPORT, range(k, 10 ** 6)), short_script_write(1200):
+        with Cam(rate) as w, nth("write", REPORT, range(k, 10 ** 6)), short_script_write(rate):
             r = w.usb(so(rate, "install"))
             assert "== done" not in r and bytes(w.files[BT]) == E.stock_bt(rate) and DAEMON not in w.files and not w.usr_rw, (k, r)
             assert k > 20 or BT + ".stock" not in {p.replace("/setting", "/usr/bin") for p in w.files}, "cut during the self-check"
@@ -1187,13 +1232,13 @@ def report_lost(rate):
         assert "PERMANENT_INSTALL_DONE" in r and "== done" in r, r
     with Cam(rate) as w:
         w.installed()
-        with nth("write", REPORT, range(8, 10 ** 6)), short_script_write(1200):
+        with nth("write", REPORT, range(8, 10 ** 6)), short_script_write(rate):
             w.usb(so(rate, "uninstall"))
         assert bytes(w.files[BT]) == hook(rate) and DAEMON not in w.files, "the start line alone does nothing"
     for k in range(5, 17):
         with Cam(rate) as w:
             w.installed()
-            with nth("write", REPORT, range(k, 10 ** 6)), short_script_write(1200):
+            with nth("write", REPORT, range(k, 10 ** 6)), short_script_write(rate):
                 r = w.usb(so(rate, "uninstall"))
             assert "== done" not in r and (bytes(w.files[BT]) == hook(rate) or k > 13) and (DAEMON not in w.files or k < 8) and not w.usr_rw, (k, r)
     with Cam(rate) as w:
@@ -1889,7 +1934,7 @@ def main():
         return 0
     t0, bad, jobs = time.time(), 0, {}
     with ProcessPoolExecutor(max(1, int(os.environ.get("OG_TEST_WORKERS", "4")))) as ex:
-        for f in (checks_only_read, unknown_start_script, life, uninstall_while_filming, two_crashes, no_card, dies_at_start, dial_at_sq, last_check_fails, usr_already_writable, only_its_block, not_the_disk_expected, one_step_at_a_time, trials_that_fail, beside_cannot_be_read, few_writes, harm_is_not_forgotten, harm_at_the_second_write, own_block_and_the_last_try, line_with_a_program_unseen, card_swap, card_file, ram_test_over_installed, usb_mode, modes_of_starting, switch_tells_at_once, switch_while_it_tells, bluetooth_while_filming, no_ram_disk, brakes_come_first, application_never_comes, usb_right_after_power_on, no_busybox, failed_update_keeps_the_old, self_check_that_hangs, flash_does_not_confirm, program_cannot_be_removed, cannot_put_back, stop_and_blind, blind_during_the_switch, out_of_sight, card_just_in, cannot_remove_itself, damage_and_no_battery, one_bad_read, marks_that_stay, gone_or_not, no_report_no_work, advice_with_a_bad_script, report_lost, started_again_while_undoing, short_visit, mode_fails_now_and_then, card_that_does_not_answer, waiting_is_no_crash, blind_until_it_sees, removes_itself_a_little_later, two_bad_reads, old_program_unreadable, nothing_after_the_uninstaller, no_false_alarm, marks_until_the_last_moment, press_out_of_sight, slow_card, done_is_the_last_word, note_in_photo_only, usr_left_open, presses_cut_by_the_dial, two_names_on_one, little_room, gone_while_asleep, listed_keeps_running, runs_from_ram, nothing_written_once_gone, program_from_ram, aside_installed):
+        for f in (checks_only_read, unknown_start_script, life, uninstall_while_filming, two_crashes, no_card, dies_at_start, dial_at_sq, last_check_fails, usr_already_writable, only_its_block, writes_that_count_short, not_the_disk_expected, one_step_at_a_time, trials_that_fail, beside_cannot_be_read, few_writes, harm_is_not_forgotten, harm_at_the_second_write, own_block_and_the_last_try, line_with_a_program_unseen, card_swap, card_file, ram_test_over_installed, usb_mode, modes_of_starting, switch_tells_at_once, switch_while_it_tells, bluetooth_while_filming, no_ram_disk, brakes_come_first, application_never_comes, usb_right_after_power_on, no_busybox, failed_update_keeps_the_old, self_check_that_hangs, flash_does_not_confirm, program_cannot_be_removed, cannot_put_back, stop_and_blind, blind_during_the_switch, out_of_sight, card_just_in, cannot_remove_itself, damage_and_no_battery, one_bad_read, marks_that_stay, gone_or_not, no_report_no_work, advice_with_a_bad_script, report_lost, started_again_while_undoing, short_visit, mode_fails_now_and_then, card_that_does_not_answer, waiting_is_no_crash, blind_until_it_sees, removes_itself_a_little_later, two_bad_reads, old_program_unreadable, nothing_after_the_uninstaller, no_false_alarm, marks_until_the_last_moment, press_out_of_sight, slow_card, done_is_the_last_word, note_in_photo_only, usr_left_open, presses_cut_by_the_dial, two_names_on_one, little_room, gone_while_asleep, listed_keeps_running, runs_from_ram, nothing_written_once_gone, program_from_ram, aside_installed):
             jobs[ex.submit(call, f.__name__, "t300")] = f.__name__
         ops, _ = ex.submit(call, "flash_ops", "t300").result()
         for k in range(1, ops + 1):

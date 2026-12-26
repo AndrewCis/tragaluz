@@ -12,7 +12,11 @@ import struct
 from pathlib import Path
 
 FACTORY = "653e36790fa01309a8d082bc5c593075c873dfb2d2fb5782f4b5983ec54253fa"       # SHA-256 of the script, as firmware 2.02 has it
-LENGTH, FIRST, MARK_LEN, MARK_AT = 1475, 1024, 8, 1404         # its bytes; the ones in its first block, which never change; the digits of the program's MD5, and where they go
+LENGTH, SECTOR, MARK_LEN, MARK_AT = 1475, 512, 8, 203          # its bytes; the ones that change, at its beginning; the digits of the program's MD5, and where they go
+# The same script with the line where the first installer published here had it, in its last sector: known by its digest with those digits as zeros, so
+# that `uninstall` takes it off and `install` writes nothing over it
+OLDER_MARK_AT, OLDER = 1404, "ac5cb7487e7c7218a9dd80e2ce8906bf62d56db90a3524cd3f46d253038662a5"
+ANY = "1cd1aeb80ccf499003cd430300232adcee3a9e2e56d7941fea6c952c444d5c5e"                                           # and with the line where it goes now, for any program
 
 
 class NotGood(Exception):
@@ -36,27 +40,36 @@ def digits(program: bytes) -> bytes:
 def with_line(stock: bytes, mark: bytes) -> tuple[bytes, int]:
     """The factory script with the line that starts this program, and where in it the digits of the program's sum are.
 
-    It is as long as the factory one, and differs from it in its last 512-byte sector only: power lost in the middle of that write leaves one or the
-    other, and not a mix. The Bluetooth commands stay as they are; the room comes from spaces, from if/then written as &&, and from one echo to a log.
+    It is as long as the factory one, and differs from it in its first 512-byte sector only: power lost in the middle of that write leaves one or the
+    other, and not a mix. Why the first, and not the last as in the first installer published here (25 December 2026): the script's second block shares
+    its 4 KB with the beginning of im.elf, without which the camera does not start. The first block shares its own, and its 8 KB, with the end of
+    /usr/bin/checkServerCert, which holds data for programmers and is never loaded.
 
-    First it leaves an empty file in RAM, /tmp_bt/o, so that src/status.c can tell that this script is the one that ran. A redirection alone and not
-    `:>`: if it fails, a shell goes on after the first and may end at the second. Then it waits up to a minute for /setting, and starts the program only
-    if its MD5 is the right one: when a program crashes, the camera's kernel reads the program's own file, and if its end is missing the kernel
+    The Bluetooth commands stay as they are, and so does what a normal start writes in the script's log. The room comes from spaces and comments, from
+    if/then/else written as ||, from a short name for that log, and from one echo to it that a normal start never reaches.
+
+    First the line leaves an empty file in RAM, /tmp_bt/o, so that src/status.c can tell that this script is the one that ran. A redirection alone and
+    not `:>`: if it fails, a shell goes on after the first and may end at the second. Then it waits up to a minute for /setting, and starts the program
+    only if its MD5 is the right one: when a program crashes, the camera's kernel reads the program's own file, and if its end is missing the kernel
     crashes too, at every switch-on. `busybox md5sum` and not `md5sum`: the camera has no link with that name."""
     unknown = "the start-up script is not the one of firmware 2.02 that is known here"
     ask(len(stock) == LENGTH and hashlib.sha256(stock).hexdigest() == FACTORY, unknown)
     line = (b"(>/tmp_bt/o;P=/setting/opengated;n=0;until [ $((n+=1)) = 60 ];do case `busybox md5sum<$P` in " + mark +
             b"*)exec $P --from-fserr;esac;sleep 1;done)<>/dev/null >&0 2>&0&\n")
-    tail = re.sub(rb"(?m)^ +", b"", stock[FIRST:].rstrip(b"\n") + b"\n")
-    for old, new, times in ((rb"(?m)^if (\[ -e \S+ \]); then\n(mv .+)\nfi\n", rb"\1&&\2\n", 2), (rb"(?m)^echo .+\n", b"", 1), (rb"(?m) > (\S+) &$", rb" >\1&", 1)):
-        tail, n = re.subn(old, new, tail)
+    head = re.sub(rb"(?m)^ +|\n(?=\n)", b"", stock[:SECTOR])
+    for old, new, times in ((rb'(?m)^if \[ -e (\S+) \]; # \w+\nthen\n(\w+)="\1"\nelse # \w+\n\2="(\S+)"\nfi\n', rb"\2=\1;[ -e $\2 ]||\2=\3\n", 1),
+                            (rb"(?m)^(if \[ ! -e \S+ \];) *\nthen\n", rb"\1then\n", 2),
+                            (rb"(?m)^else\necho .+\n", b"else\n", 1),
+                            (rb'(?m)^echo "(.+)" > (\S+)\n', rb"L=\2\necho \1 >$L\n", 1),
+                            (rb'(?m)^echo "(.+)" >> \S+\n', rb"echo \1 >>$L\n", 1)):
+        head, n = re.subn(old, new, head)
         ask(n == times, unknown)
-    tail += line
-    room = len(stock) - FIRST - len(tail)
+    at = re.search(rb"(?m)^if \[ ! -e ", head).start()         # before its first condition of that kind
+    room = SECTOR - len(head) - len(line)
     ask(room >= 0, "the start line does not fit")
-    out = stock[:FIRST] + tail + b"\n" * room
+    out = head[:at] + line + b"\n" * room + head[at:] + stock[SECTOR:]
     at = out.index(mark + b"*)")
-    ask(len(out) == LENGTH and at == MARK_AT and b"\r" not in out and out.endswith(b"\n"), unknown)
+    ask(len(out) == LENGTH and at == MARK_AT and b"\r" not in out and out.startswith(b"#!/bin/sh\n"), unknown)
     return out, at
 
 
@@ -69,7 +82,7 @@ def filled(empty: bytes, holes: list, stock: bytes, mark: bytes) -> bytes:
 
 
 def fill(folder: Path, man: dict, stock: bytes, out: Path) -> dict[str, Path]:
-    """The seven helpers with this script in them, in `out`. Nothing is saved unless every one comes out as the one that was tested."""
+    """The six helpers with this script in them, in `out`. Nothing is saved unless every one comes out as the one that was tested."""
     done = {}
     for name, h in man["helpers"].items():
         if not h["holes"]:
@@ -129,11 +142,11 @@ def where(got: dict[str, tuple[int, bytes]]) -> tuple[int, int, bytes, bytes]:
 
 def looked(raw: bytes) -> tuple[bytes, str]:
     """The script, from what `look` brought, and a line about where it is. NotGood if the camera and the PC do not agree on the place."""
-    one, two, stock, tail = where(pieces(raw))
+    one, two, stock, _ = where(pieces(raw))
     said = re.search(rb"^the script's blocks: (\d+) and (\d+)$", raw, re.M)
     ask(said is not None and (int(said[1]), int(said[2])) == (one, two), f"the camera says other blocks than the ones found here ({one} and {two})")
-    return stock, (f"The script is in blocks {one} and {two}, by the camera and by what was read here. Only {two} would ever be written, and after the "
-                   f"script that block has {'zeros' if not any(tail) else 'other data, which does not change'}.")
+    return stock, (f"The script is in blocks {one} and {two}, by the camera and by what was read here. Only {one} would ever be written, "
+                   f"unless the script itself is found damaged.")
 
 
 def changed(now: bytes, before: bytes) -> str | None:

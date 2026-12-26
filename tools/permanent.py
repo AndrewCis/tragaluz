@@ -18,7 +18,7 @@ Steps that WRITE in the camera's permanent memory. Each one asks for the ones be
     belt-trial   puts the mark that asks for Sony's updater, and takes it off, in a few seconds
     belt-on      puts it and leaves it: from here on, if the power goes, the camera starts in Sony's updater
     trial-1      a small file on /setting, written and taken away
-    trial-2      the same bytes that the script's block already has, written again
+    trial-2      the same bytes that the script's first block already has, written again
     trial-3      the start line, without the program: it starts nothing
     uninstall    takes the program and its line away, and puts Sony's script back
     install      the program, with its line
@@ -30,11 +30,13 @@ Before it touches the USB port it runs the whole exchange against a simulated ca
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
 import os
 import platform
 import re
+import struct
 import sys
 import time
 from datetime import datetime
@@ -59,7 +61,7 @@ STEPS = {                      # helper, level line, outcome line, title
     "belt-trial": ("belttrial", "65", "BELT_TRIAL_DONE", "belt on and off"),
     "belt-on": ("belton", "64", "BELT_ON_DONE", "belt on, and left on"),
     "trial-1": ("trialfile", "73", "TRIAL_FILE_DONE", "trial 1, a small file on /setting"),
-    "trial-2": ("trialsame", "72", "TRIAL_SAME_DONE", "trial 2, the same bytes on the script's block"),
+    "trial-2": ("trialsame", "72", "TRIAL_SAME_DONE", "trial 2, the same bytes on the script's first block"),
     "trial-3": ("trialline", "71", "TRIAL_LINE_DONE", "trial 3, the start line without the program"),
     "uninstall": ("uninstall", "97", "PERMANENT_UNINSTALL_DONE", "uninstall"),
     "install": ("install", "96", "PERMANENT_INSTALL_DONE", "install"),
@@ -186,7 +188,7 @@ def went_well(step: str, data: bytes) -> bool:
     if step == "install":
         return b"startBTCore.sh installed sha256=" + ours in lines and b"program installed sha256=" + m["program_sha256"].encode() in lines
     return (b"startBTCore.sh now sha256=" + stock in lines and any(x.startswith(b"the script's blocks: ") for x in lines) and
-            {"look": b"read-only partition (0 = it can be written): 0", "trial-1": b"taken away=1", "trial-2": b"the same bytes written on the script's block, and read back=1",
+            {"look": b"read-only partition (0 = it can be written): 0", "trial-1": b"taken away=1", "trial-2": b"the same bytes written on the script's first block, and read back=1",
              "trial-3": b"startBTCore.sh installed sha256=" + ours}[step] in lines)
 
 
@@ -305,6 +307,23 @@ def ladder(root: Path | None = None) -> list[str]:
     return done
 
 
+def other_line(root: Path | None = None) -> bool:
+    """The camera has the start line of another version of this tool, as far as the reports saved here know: it goes out before anything else goes in."""
+    ours, there = manifest()["line_sha256"].encode(), False
+    for _, raw in sessions(root):
+        step = next((s for s in ("trial-3", "install", "uninstall", "status") if raw.startswith(first_lines(s))), None)
+        if step is None or not complete(raw):
+            continue
+        said = words(raw).split(b"--- kernel log, bytes=", 1)[0]
+        if (step == "uninstall" and went_well(step, raw)) or b"\nstartBTCore.sh: FACTORY\n" in said or b"\nstartBTCore.sh: WITH THE START LINE\n" in said:
+            there = False
+        elif b"\nstartBTCore.sh: WITH THE START LINE OF ANOTHER VERSION\n" in said:
+            there = True
+        elif step in ("trial-3", "install") and (m := re.search(rb"^startBTCore\.sh installed sha256=([0-9a-f]{64})$", said, re.M)) and b"\nOUTCOME: " in said:
+            there = m[1] != ours
+    return there
+
+
 def belt_is_on(root: Path | None = None) -> bool:
     """What the last step about the belt left, as far as the reports saved here know. In doubt, on."""
     for d, raw in reversed(list(sessions(root, "belt*"))):
@@ -347,6 +366,8 @@ def missing(step: str, root: Path | None = None, belt: bool = True) -> list[str]
         return [] if last_copy(root) else ["there is no copy of this camera here that serves: `copy` makes it, while the camera is well"]
     if step not in ("trial-1", "trial-2", "trial-3", "install"):
         return []
+    if other_line(root):
+        return ["`uninstall`: the start line that is in the camera is of another version of this tool"]
     out = [] if ram_tested(root) else ["the RAM test of this very program: 2-load.cmd, open gate on with C1, movie mode, photo mode, open gate off with C1, and 3-status.cmd"]
     done = ladder(root)
     names = {"line": "take the battery out for 10 seconds with the start line in place, try Bluetooth, and run `status`"}
@@ -358,6 +379,8 @@ def missing(step: str, root: Path | None = None, belt: bool = True) -> list[str]
 
 def next_step(root: Path | None = None) -> str:
     """One line for the person."""
+    if other_line(root):
+        return ("" if belt_is_on(root) else (belt_can(root) or "belt-on") + ". Then ") + "`uninstall`: the start line that is in the camera is of another version of this tool"
     if belt_is_on(root) and "trial-3" in ladder(root) and "line" not in ladder(root):
         return "belt-off. Then unplug the cable, take the battery out for 10 seconds, switch on, try Bluetooth, and run `status`"
     if not ram_tested(root):
@@ -375,6 +398,16 @@ def next_step(root: Path | None = None) -> str:
 
 
 # ---------------------------------------------------------------- sending one
+def scripts():
+    """Your camera's own script, from wherever it is saved here: beside the helpers, or in the report of a `look` or of a `copy`."""
+    with contextlib.suppress(OSError):
+        yield (YOURS / "startBTCore.sh").read_bytes()
+    for names, bring in (("look", lambda raw: start_script.looked(raw)[0]), ("kit", rescue_copy.script)):
+        for _, raw in reversed(list(sessions(REPORTS, names))):
+            with contextlib.suppress(start_script.NotGood, struct.error):
+                yield bring(raw)
+
+
 def file_for(step: str) -> tuple[Path, str]:
     """The helper of a step, and the SHA-256 it has to have."""
     name = STEPS[step][0]
@@ -387,10 +420,16 @@ def file_for(step: str) -> tuple[Path, str]:
         return out, hashlib.sha256(out.read_bytes()).hexdigest()
     if h["holes"]:
         mine = YOURS / h["file"]
-        if mine.is_file():
+        good = lambda: mine.is_file() and hashlib.sha256(mine.read_bytes()).hexdigest() == h["filled_sha256"]
+        for script in () if good() else scripts():             # not made here, or with an earlier version of this folder: with the script that is saved here.
+            with contextlib.suppress(start_script.NotGood):    # `look` could not bring it now if the start line is in place, and `uninstall` has to go
+                start_script.fill(DIST, manifest(), script, YOURS)
+                break
+        if good():
             return mine, h["filled_sha256"]
         if step != "look":                                     # that one works with its hole empty: it is what brings the script
-            raise SystemExit("Run `look` first: it brings your camera's own start-up script, and with it this step is made on your PC. Nothing was sent.")
+            raise SystemExit("Run `look` first: it brings your camera's own start-up script, and with it this step is made on your PC. If the start line is in the camera already, `look` cannot bring it: "
+                             "put in reports/ the folder of an earlier `look` or `copy` of this same camera. Nothing was sent.")
     return DIST / h["file"], h["sha256"]
 
 
@@ -445,7 +484,7 @@ def after_look(folder: Path, raw: bytes) -> bool:
     stock, said = start_script.looked(raw)
     print(said)
     start_script.fill(DIST, manifest(), stock, YOURS)
-    print(f"The seven helpers that need your camera's start-up script are made, in {YOURS}. They are byte for byte the ones that were tested. They hold a file of Sony's: do not share them.")
+    print(f"The six helpers that need your camera's start-up script are made, in {YOURS}. They are byte for byte the ones that were tested. They hold a file of Sony's: do not share them.")
     first = next((r for d, r in sessions(REPORTS, "look") if d != folder and went_well("look", r)), None)
     if first is None:
         print("This is the first look: there is no other to compare it with.")
