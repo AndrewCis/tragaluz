@@ -19,12 +19,12 @@ Unofficial, and not related to Sony. *Tragaluz* is Spanish for skylight.
 | How long it lasts | until the battery comes out | until you remove it, also after battery changes |
 | To put it in | a few minutes | about an hour: 27 small steps, and a rescue card |
 | If it goes wrong | take the battery out for 10 seconds, and the camera is stock again | **the camera might not switch on again** |
-| Tried on | one camera, since 18 December 2026 | **one camera, once**, on 26 December 2026 |
+| Tried on | the author's camera, since 18 December 2026, and [another owner's](https://github.com/AndrewCis/tragaluz/issues/1) | **one camera, once**, on 26 December 2026 |
 | For whom | **everybody starts here** | whoever has used the other one, and has read [PERMANENT.md](PERMANENT.md) |
 
 With both, the camera always starts in normal 16:9, and you switch open gate on with a button.
 
-> **Experimental.** Made for the ZV-E1 with firmware **2.02**, and tested on one camera. On anything else it refuses to write. It may void your warranty. Use it at your own risk.
+> **Experimental.** Made for the ZV-E1 with firmware **2.02**. The tests below are from one camera. On anything else it refuses to write. It may void your warranty. Use it at your own risk.
 
 **Windows will ask for permission.** To talk to the camera, the window puts on it the USB driver that Windows already has. It asks each time you open the window, and it says Python, from an unknown publisher, because Tragaluz runs on it. It changes the camera's two USB devices, `054C 0E72` and `054C 0336`, and nothing else in your PC. While the window is open, the camera is not seen as a disk. When you close it, it is a disk again.
 
@@ -53,7 +53,7 @@ After that, no cable and no computer:
 
 **Where is it in my PC?** In the folder `Tragaluz`, inside your user folder. A newer Tragaluz-Setup.exe goes on top. To take it off the PC, delete the folder and the shortcut, **but not while the permanent one is in your camera**: what is in `reports` is needed to remove it. Do not share that folder: it has things of your own camera.
 
-**Has it been tried?** The method has, on a real ZV-E1, and it worked: open gate was loaded in RAM, and later installed for good, with these same programs and these same steps. It is installed and running on that camera now. **What is new is the window**: it runs those steps for you, so that you do not have to type commands. With the real camera, the window has done the check, with the USB driver of Windows, and that worked too. Loading and installing from the window have been done with the simulated camera. Removing: the uninstaller has run on the real camera before the program went in; taking out an installed one has only been done with the simulated camera. All of this is one camera and one PC. [The tables are below](#what-has-been-tested-and-what-has-not).
+**Has it been tried?** The method has, on a real ZV-E1, and it worked: open gate was loaded in RAM, and later installed for good, with these same programs and these same steps. It is installed and running on that camera now. **What is new is the window**: it runs those steps for you, so that you do not have to type commands. With the real camera, the window has done the check, with the USB driver of Windows, and that worked too. Loading and installing from the window have been done with the simulated camera. Removing: the uninstaller has run on the real camera before the program went in; taking out an installed one has only been done with the simulated camera. All of this is one camera and one PC. An earlier version, loaded in RAM without the window, has also recorded on [another owner's ZV-E1](https://github.com/AndrewCis/tragaluz/issues/1). [The tables are below](#what-has-been-tested-and-what-has-not).
 
 **Who wrote the translations?** An AI model, and no native speaker has reviewed them. Corrections are welcome, in `window/texts/`.
 
@@ -140,8 +140,11 @@ Everything runs from RAM, and everything in these two tables was done that way o
 | Hot pixels | 0 fixed ones in the 8 clips checked at ISO 640 |
 | Camera switched off with the program loaded | 5 hours, and a night of about 11 hours |
 
+**Another owner's ZV-E1, 25 December 2026.** [LK-Filmmaker reports](https://github.com/AndrewCis/tragaluz/issues/1) that an earlier version, loaded in RAM, passed the check and recorded in XAVC S and XAVC HS at 30p and 60p, and in XAVC S-I at 60p. Those files have not been looked at here.
+
 | Not tested, or not working | |
 |---|---|
+| Camera held upright (portrait) | The temperatures on the screen come out broken. Seen on both cameras, and not fixed yet. They are never in the clips: in movie mode, hold C1 for a second and a half to hide them |
 | S&Q with capture at 24, 25 or 30 | **Do not use it.** At 30 the file is purple and cut |
 | Days of use; takes longer than 5 minutes; the temperature at which the camera shuts down | Not known. The colours of the temperatures are not a warning |
 | PAL in XAVC HS and XAVC S-I; Full HD in PAL; S&Q at 120 in files of 30p and 60p | Not tested |
