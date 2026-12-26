@@ -1,8 +1,8 @@
 # The permanent installer
 
-> ## Its last step, `install`, has never been run on a real camera
+> ## It has been installed on one real camera, and only just
 >
-> Every step before it, and `uninstall`, ran on **one** camera, the author's, on 26 December 2026, and went well. But no camera has yet started with the program itself installed. If you run `install`, **yours could be the first.**
+> The author's ZV-E1, on 26 December 2026. Every step went well, the program started by itself after the battery had been out, and open gate went on and off with C1. **That is one camera, one start and less than half an hour.** Nobody knows yet how it does over weeks of use, or on another ZV-E1.
 >
 > If a write goes wrong, your ZV-E1 may not switch on again. There are ways back ([RECOVERY.md](RECOVERY.md)), and none of them has yet brought back a ZV-E1 that did not switch on. Nobody here can repair your camera. It may void your warranty.
 >
@@ -28,6 +28,14 @@ We do not know which of the two is this camera's chip. The first installer publi
 
 What you get: the program is there after every battery change, without a cable. Every start is still normal 16:9. **Open gate still has to be switched on with C1**, every time.
 
+## Once it is installed
+
+- After a battery change, wait about half a minute, until the two temperatures show. The program is there from then on.
+- **The program takes itself out** when it has reason to think that it harms the camera. After that the camera is stock at every start, except for a line that starts nothing. Two things that you may do without knowing look like a crash to it:
+  - taking the battery out in the first minute after switching on, or within 20 seconds of holding C1. Once does nothing. Two starts in a row like that, and the next one takes the program out;
+  - switching on without a card after a battery change. The first time C1 does nothing until the next battery change. The second in a row takes the program out.
+- To put it back, do steps 13 to 15 again.
+
 ## What is known, and what is not
 
 | Tested | Where | Result |
@@ -36,6 +44,8 @@ What you get: the program is there after every battery change, without a cable. 
 | `look`, `copy`, `belt-look`, `trial-1`, `belt-on`, `trial-2`, `trial-3`, `belt-off`, `status`, with the installer of commit 223d10e, in this order | the author's ZV-E1, 26 Dec 2026 | they worked. After each write on the script, it was read back from the chip as it had to be, and the 64 KB around it had not changed |
 | **Starting with our line in the script**, without the program: battery out, switch on, `status` | the author's ZV-E1, 26 Dec 2026, one start | it started as always. The script with the line was the one that ran, and Sony's Bluetooth program was running |
 | `belt-on`, `uninstall`, `belt-off`, battery out, switch on, `look` | the author's ZV-E1, 26 Dec 2026 | it took the line off, and there was no program to take off. The camera started, and the script and the 64 KB around it were, byte for byte, as in the first `look` |
+| **`belt-on`, `install`, `belt-off`** | the author's ZV-E1, 26 Dec 2026 | they worked. The program and its line were read back from the chip as they had to be |
+| **Starting with the program installed**: battery out, switch on, C1 on, movie, photo, C1 off, `status` | the author's ZV-E1, 26 Dec 2026, one start | the program started by itself, 25 seconds after the camera did. Open gate went on and off with no failure, Sony's Bluetooth program was running, and the crash note was taken away as it should. A second `status`, 11 minutes later, found it well |
 | `belt-trial`, `compare` | the author's ZV-E1, 25 Dec 2026 | they worked. The second only reads |
 | Sony's updater, asked for by our mark (the "belt") | the author's ZV-E1, 25 Dec 2026, **with a healthy system** | it started, and with the card in it reinstalled 2.02 whole, in 3 min 20 s |
 | The image that the camera wakes from. A ZV-E1 does not start from zero: it wakes from a copy of its memory kept in the flash, and a program could be left inside a new copy | the author's ZV-E1, read on 21 and 26 Dec 2026 | both times it was the one of Sony's firmware 2.02, by its SHA-256: this camera had not made one of its own, and nothing of ours was inside. It does not prove that a camera never makes one |
@@ -46,8 +56,9 @@ What you get: the program is there after every battery change, without a cable. 
 
 | **Not known** | |
 |---|---|
-| `install`, `belt-place`, `mend`, and `uninstall` with the program installed | **never run on any camera** |
-| Whether the program starts well by itself from the permanent memory, and what it does there over days | nobody has seen it with ours. OpenGate Studio reports that its own start line, which is another one, started its program on a ZV-E1 2.02 |
+| `belt-place`, `mend`, and `uninstall` with the program installed | **never run on any camera**. `uninstall` has only taken the line off, before there was a program |
+| How it does over days: many battery changes, long takes, heat, cold | not seen yet. The same program has been used from RAM since 25 December 2026 |
+| The program taking itself out after bad starts | only in the simulated camera |
 | Whether another ZV-E1 answers the same | all of this is from one camera, in one night |
 | What the memory chip does if the power goes in the middle of a sector | on the computer a sector is written or not. Losing the wrong sector would damage the whole `/usr` disk and not only the script |
 | Whether the updater rebuilds a real camera with a damaged system | it did in the virtual camera |

@@ -4,7 +4,7 @@
 
 It runs from the camera's RAM: take the battery out and the camera is stock again. *Tragaluz* is Spanish for skylight.
 
-There is also a [permanent installer](PERMANENT.md), **whose last step has never been run on a real camera**, and [what we found out about recovering a ZV-E1](RECOVERY.md).
+There is also a [permanent installer](PERMANENT.md), **which has been run on one real camera, once**, and [what we found out about recovering a ZV-E1](RECOVERY.md).
 
 > **Experimental.** Tested on one camera: a ZV-E1 with firmware 2.02. This version had one afternoon of tests, on 25 December 2026, with short clips. Unofficial, not related to Sony. It may void your warranty. Use it at your own risk.
 
@@ -169,7 +169,7 @@ To remove it: unplug the USB cable and take the battery out for 10 seconds.
 
 ## The permanent version
 
-`permanent.cmd` can put this same program in the camera's permanent memory, so that it is there after every battery change. **Its last step, `install`, has never been run on a real camera: yours could be the first, and it might not switch on again.** The steps before it, and the uninstaller, went well on one camera, the author's, on 26 December 2026. Everything above works without it.
+`permanent.cmd` can put this same program in the camera's permanent memory, so that it is there after every battery change. **It has been installed on one real camera, the author's, on 26 December 2026.** It went well there, and there is no more use behind it than that. If it goes wrong on yours, it might not switch on again. Everything above works without it.
 
 It goes in small steps, each one checked, and the first ones only read. It needs a rescue card, and it uses Sony's own updater as the way back if the power goes. Read [PERMANENT.md](PERMANENT.md) and [RECOVERY.md](RECOVERY.md) first. Reviews are very welcome.
 

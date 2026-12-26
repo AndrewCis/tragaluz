@@ -199,7 +199,7 @@ def main() -> int:
     for n, h in man["helpers"].items():
         print(f"{h['sha256']}  {h['file']}  {h['bytes']:,} B")
     print(f"{man['program_sha256']}  the program inside, {len(lean):,} B")
-    print("dist/permanent, whose last step, `install`, has never been run on any camera (PERMANENT.md):")
+    print("dist/permanent, installed on one real camera only (PERMANENT.md):")
     for h in permanent(lean, own)["helpers"].values():
         print(f"{h['sha256']}  {h['file']}  {h['bytes']:,} B" + (", with holes" if h["holes"] else ""))
     if a.check:
