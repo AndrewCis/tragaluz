@@ -43,7 +43,7 @@ class Clock:
 
 class Pretend(F.Hands):
     def __init__(self, root: Path, clock=None, seconds=0.0):
-        self.root, self.clock, self.seconds = root, clock, seconds
+        self.root, self.clock, self.seconds, self.zadig = root, clock, seconds, root / "zadig/zadig.exe"
         self.cable, self.now, self.reader, self.components = False, "none", [], True
         self.line = self.program = self.ram = self.belt = self.ran = self.alive = self.old = False
         self.tested = set()

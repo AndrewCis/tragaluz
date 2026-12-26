@@ -2,20 +2,62 @@
 
 **3:2 open gate on the Sony ZV-E1, at every 4K rate from 24p to 100p. 4224 × 2816 up to 60p, 3840 × 2560 at 100p and in S&Q at 120. NTSC and PAL. Switched on and off with a button, and it stays on while you change the frame rate, the format or go to S&Q.**
 
-It runs from the camera's RAM: take the battery out and the camera is stock again. *Tragaluz* is Spanish for skylight.
+Unofficial, and not related to Sony. *Tragaluz* is Spanish for skylight.
 
-There is also a [permanent installer](PERMANENT.md), **which has been run on one real camera, once**, and [what we found out about recovering a ZV-E1](RECOVERY.md).
+![The window of Tragaluz: temporary open gate, permanent open gate, or remove it](images/window.png)
 
-> **Experimental.** Tested on one camera: a ZV-E1 with firmware 2.02. This version had one afternoon of tests, on 25 December 2026, with short clips. Unofficial, not related to Sony. It may void your warranty. Use it at your own risk.
+## Get it
 
-## What it does
+1. **[Download Tragaluz-Setup.exe](https://github.com/AndrewCis/tragaluz/releases/latest/download/Tragaluz-Setup.exe)** and open it. It is for Windows 11, 64 bits. Everything is inside: there is nothing else to download.
+2. Windows may say that it protected your PC, because the program is not signed. Press **More info** and **Run anyway**.
+3. The window opens by itself, and leaves a shortcut on your desktop. Your language is on the bottom line.
+4. Set the camera's USB to **Mass Storage (MSC)**, put a card in, plug it in, and choose one of the two:
 
-You load it over USB once. After that, no cable and no computer:
+| | **Temporary open gate** | **Permanent open gate** |
+|---|---|---|
+| Where it goes | the camera's RAM | the camera's permanent memory |
+| How long it lasts | until the battery comes out | until you remove it, also after battery changes |
+| To put it in | a few minutes | about an hour: 27 small steps, and a rescue card |
+| If it goes wrong | take the battery out for 10 seconds, and the camera is stock again | **the camera might not switch on again** |
+| Tried on | one camera, since 18 December 2026 | **one camera, once**, on 26 December 2026 |
+| For whom | **everybody starts here** | whoever has used the other one, and has read [PERMANENT.md](PERMANENT.md) |
+
+With both, the camera always starts in normal 16:9, and you switch open gate on with a button.
+
+> **Experimental.** Made for the ZV-E1 with firmware **2.02**, and tested on one camera. On anything else it refuses to write. It may void your warranty. Use it at your own risk.
+
+**The first time, the PC needs a USB driver.** If it is missing, the window says so and opens [Zadig](https://zadig.akeo.ie), which comes with it. **Choose only the device whose USB ID the window tells you**, `054C 0E72` or `054C 0336`: any other device that you choose there stops working until you give it its own driver back. The camera has two USB modes, so this is done twice. From then on that PC does not show the camera as a disk: copy your clips with a card reader. To go back, find the camera in Windows' Device Manager, and uninstall it with its driver.
+
+## Use it
+
+![Blue: all is well. Orange: do not touch the camera. Red: leave it switched on, and read](images/lights.png)
+
+The window asks for one thing at a time, sees when the camera is plugged in, and goes on by itself. **Blue: all is well. Orange: do not touch the camera. Red: leave it switched on, and read.** Whatever writes in the camera's permanent memory waits until you hold its button down.
+
+After that, no cable and no computer:
 
 1. In **photo** mode, wait 3 seconds, then hold **C1** for about two seconds.
 2. About 4 seconds after you began to press, the red lamp blinks twice and the screen says `OPEN GATE 4224`.
 3. Turn to **movie** and record.
 4. To go back: photo mode, hold C1 again. The screen says `NORMAL 16:9`.
+
+## Questions
+
+**What if I switch the camera on in movie or in S&Q?** Nothing special: it starts in normal 16:9. In those two modes C1 does not switch open gate on, it only hides or shows the temperatures. Go to photo and hold C1 there.
+
+**And if open gate was on when I switched the camera off?** In photo mode it cleans itself up in about 3 seconds, and you hold C1 again. If you switch it on in movie or S&Q, the lamp blinks and the screen says `NO REC - FOTO MODE`: do not record. Turn to photo, wait 5 seconds, and hold C1.
+
+**What if the camera restarts because of some error?** It comes back in normal 16:9, and the clip that was being recorded may be lost. With the temporary one, load it again. With the permanent one, wait half a minute until the two temperatures show, and hold C1 again. If the camera restarts within the first minute after it starts, or within 20 seconds of holding C1, twice in a row, the program takes itself out of the camera. On a real camera that has not happened: it is tested in the simulated one.
+
+**How do I take it out?** The temporary one: unplug the cable, and take the battery out for 10 seconds. The permanent one: "Remove open gate" in the window.
+
+**Where is it in my PC?** In the folder `Tragaluz`, inside your user folder. A newer Tragaluz-Setup.exe goes on top. To take it off the PC, delete the folder and the shortcut, **but not while the permanent one is in your camera**: what is in `reports` is needed to remove it. Do not share that folder: it has things of your own camera.
+
+**What has been tried?** The programs that go in the camera, on a real one: [the tables are below](#what-has-been-tested-and-what-has-not). The window is new: with a real camera it has done one step, the one that reads how open gate is; loading, installing and removing with it have only been done with the simulated camera. Underneath it runs the same steps that did run on the real one. The installer for the PC has been tried on one PC, which already had the USB driver.
+
+**Who wrote the translations?** An AI model, and no native speaker has reviewed them. Corrections are welcome, in `window/texts/`.
+
+## What it does
 
 The screen also shows two temperatures, in photo and in movie: `S`, the image sensor, and `C`, the hottest point of the body. They are read once a second and never go into the clips. White is cool, then yellow, then orange. In **movie** mode, hold C1 for a second and a half to hide them, and again to bring them back.
 
@@ -111,26 +153,17 @@ On the computer, the real ARM64 files run instruction by instruction against a s
 
 The simulated camera was written by the same people who wrote the program. If we misunderstood the real camera, the tests share the mistake.
 
-## Requirements
+## Without the installer
 
-- A ZV-E1 with firmware **2.02**, set to NTSC or PAL, battery at 50 % or more, and a card inside. On anything else it refuses to write.
-- Windows 11 with Python 3.12 (the only system tested), and the `libusb-win32` driver for the camera's two USB modes (`054C:0E72` and `054C:0336`), installed with [Zadig](https://zadig.akeo.ie).
-- USB connection set to **Mass Storage (MSC)**.
+The camera needs the same: firmware **2.02**, NTSC or PAL, battery at 50 % or more, a card inside, and USB set to **Mass Storage (MSC)**.
+
+- `Tragaluz.zip`, in the [same place](https://github.com/AndrewCis/tragaluz/releases/latest), has the very same files: unpack it and open `Tragaluz.cmd`.
+- With a copy of this repository, you need Python 3.12, the `libusb-win32` driver for `054C:0E72` and `054C:0336`, put with [Zadig](https://zadig.akeo.ie), and these two lines. Then open `Tragaluz.cmd`, or go on by hand.
 
 ```
 py -3.12 -m venv .venv
 .venv\Scripts\python -m pip install -r requirements.txt
 ```
-
-If you skip these two lines, [the window](#use) offers to get what the camera side needs.
-
-## Use
-
-Open **`Tragaluz.cmd`**. It is one window, without a console, to try open gate in RAM, to install it and to take it out. It asks for one thing at a time, sees when the camera is plugged in and goes on by itself. Whatever writes in the camera's permanent memory waits until you hold its button down. Blue light: all is well. Orange: do not touch the camera. Red: leave it switched on, and read.
-
-It speaks English, Spanish, Portuguese, French, German, Italian, Russian, Japanese, Korean and Simplified Chinese: they are on the bottom line of every screen. An AI model wrote the translations and no native speaker has reviewed them. Corrections are welcome, in `window/texts/`.
-
-> **The window is new.** With a real camera it has done one step so far, the one that reads how open gate is. Trying it, installing it and taking it out have only been done with the simulated camera. Underneath, it runs the commands below, with every check that they make, and those did run on the real one.
 
 ### By hand
 
@@ -179,7 +212,7 @@ To remove it: unplug the USB cable and take the battery out for 10 seconds.
 
 ## The permanent version
 
-`Tragaluz.cmd`, or `permanent.cmd` by hand, can put this same program in the camera's permanent memory, so that it is there after every battery change. **It has been installed on one real camera, the author's, on 26 December 2026.** It went well there, and there is no more use behind it than that. If it goes wrong on yours, it might not switch on again. Everything above works without it.
+The window, or `permanent.cmd` by hand, can put this same program in the camera's permanent memory, so that it is there after every battery change. **It has been installed on one real camera, the author's, on 26 December 2026.** It went well there, and there is no more use behind it than that. If it goes wrong on yours, it might not switch on again. Everything above works without it.
 
 It goes in small steps, each one checked, and the first ones only read. It needs a rescue card, and it uses Sony's own updater as the way back if the power goes. Read [PERMANENT.md](PERMANENT.md) and [RECOVERY.md](RECOVERY.md) first. Reviews are very welcome.
 
@@ -199,6 +232,7 @@ builds everything from source and says whether the result is byte for byte what 
 | `src/ramhelper.c`, `src/status_ram.c` | what is sent over USB |
 | `src/installer.c`, `src/status.c`, `src/belt.c`, `src/mend.c`, `src/rescue_copy.c`, `tools/permanent.py` | the permanent installer and its ways back ([PERMANENT.md](PERMANENT.md)) |
 | `rescue/` | the signal and the program for a camera that does not switch on ([RECOVERY.md](RECOVERY.md)) |
+| `setup/` | `make.py` makes `Tragaluz-Setup.exe` and `Tragaluz.zip`, with `Setup.cs`. `tests/test_setup.py` tries them |
 | `window/`, `Tragaluz.cmd` | the window: `plan.py` says what comes next, `flow.py` what is seen, `tragaluz.py` draws it. `tests/pretend.py` opens it with a camera that is not there |
 | `tools/gen_4224.py` | makes the tables of changes, and refuses unless the published designs, their headers and the compiled helpers all agree |
 | `tools/gen_all.py` | puts together the tables of the three sets, and says of each place when it changes |

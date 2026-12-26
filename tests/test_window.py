@@ -141,6 +141,31 @@ def the_whole_way():
             while flow.run is not None:
                 go(flow, .5)
         assert hands.did == way, hands.did
+    with place() as (root, clock, hands):                      # the temporary one, every day: once it has been tried, loading it is all there is to do
+        for day in range(3):
+            flow = F.Flow(hands, clock=clock)
+            hands.plug()
+            go(flow)
+            flow.press("try")
+            go(flow, 4)
+            for _ in range(4):
+                if keep(flow).key.startswith(("use", "loaded")):
+                    break
+                person(flow, hands, clock)
+            assert keep(flow).key.startswith("loaded" if day else "use"), (day, flow.page().key)
+            hands.unplug()
+            go(flow)
+            assert keep(flow).key.startswith("loaded" if day else "use")
+            hands.test()
+            if day < 2:                                        # plugged in again, it looks at how it went. It does not have to be
+                hands.plug()
+                go(flow, 4)
+                assert keep(flow).key.startswith("tested")
+            flow.press("back")
+            hands.unplug()
+            go(flow)
+            hands.battery()
+        assert hands.did == ["check", "load", "used", "used", "load", "used", "used", "load"], hands.did      # nobody told the window that the battery was out: it looks first
     with place() as (root, clock, hands):                      # only to try it
         flow = F.Flow(hands, clock=clock)
         hands.plug()
@@ -362,8 +387,33 @@ def not_while_it_works():
         hands.now = "driver"
         go(flow)
         assert keep(flow).key.startswith("driver")
-        flow.press("zadig")
+        assert flow.page().choices == (("zadig", "driver.ok"),)
+        flow.press("zadig")                                    # without Zadig beside it, its page
         assert hands.opened == [F.ZADIG]
+        hands.zadig.parent.mkdir()
+        hands.zadig.write_bytes(b"")
+        assert keep(flow).choices == (("zadig", "driver.open"),)
+        ran, real = [], getattr(F.os, "startfile", None)
+        for no in (False, True):                               # with it, Zadig itself, in its own folder, where zadig.ini is. The second time Windows asks and the person says no
+            def startfile(what, cwd=None, no=no):
+                ran.append((what, cwd))
+                if no:
+                    raise OSError(1223, "cancelled")
+            F.os.startfile = startfile
+            try:
+                flow.press("zadig")
+            finally:
+                F.os.startfile = real
+        assert ran == [(hands.zadig, str(hands.zadig.parent))] * 2 and len(hands.opened) == 1
+        ini = hands.zadig.with_name("zadig.ini")
+        assert "list_all = true" in ini.read_text() and "default_driver = 1\n" in ini.read_text()
+        hands.driverless = lambda: "054C 0336"                 # there Zadig shows it without the rest of the PC
+        F.os.startfile = lambda what, cwd=None: None
+        try:
+            flow.press("zadig")
+        finally:
+            F.os.startfile = real
+        assert "list_all = false" in ini.read_text()
     print("PASS  while a step runs nothing else can be pressed and the window does not close; and a PC that is not ready is told so")
 
 

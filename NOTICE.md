@@ -17,6 +17,8 @@ This project is a derived work, distributed under the **GPL v3** (see [LICENSE](
 | [sony-a7m4-custom-firmware](https://github.com/Erlla/sony-a7m4-custom-firmware), Erlla. GPL v3 | facts: the format of Sony's update package, with which we read the 2.02 one | as published in December 2026 |
 | [sony-a6700-powerful](https://github.com/xyzhangxin/sony-a6700-powerful), xyzhangxin. GPL v3 | facts: that this same chip was recovered over USB-C, and with which pins | as published in December 2026 |
 
+`Tragaluz-Setup.exe` and `Tragaluz.zip` also carry, unchanged and each with its licence: Python 3.12 (PSF licence, in `python/LICENSE.txt`), pyusb (BSD), libusb-package with libusb (Apache 2.0 and LGPL 2.1), importlib_resources (Apache 2.0), pycryptodomex (BSD and public domain) and [Zadig 2.9](https://github.com/pbatard/libwdi/releases/tag/v1.5.1), by Pete Batard (GPL v3).
+
 It includes no Sony program or file. The installer needs one script of Sony's, and it is read from each owner's own camera: here there is a hole in its place. The tables hold the few factory values at the addresses that are changed, to recognise the firmware and to put them back.
 
 Not related to Sony. `Sony`, `XAVC` and `ZV-E1` are names of their owners, used only to say what this works with.

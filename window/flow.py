@@ -45,7 +45,9 @@ class Page(NamedTuple):
 class Hands:
     """The real ones: Windows' list of devices, and the tools as programs of their own."""
 
-    python = ROOT / ".venv/Scripts/python.exe"
+    whole = (ROOT / "python/python.exe").is_file()             # the installer's folder brings its own Python, with the four components in it
+    python = ROOT / ("python/python.exe" if whole else ".venv/Scripts/python.exe")
+    zadig = ROOT / "zadig/zadig.exe"                           # and Zadig, which puts the USB driver
 
     def device(self) -> str:
         return devices.camera(devices.sony())
@@ -58,7 +60,7 @@ class Hands:
 
     def ready(self) -> bool:
         """The four components that talk to the camera are here."""
-        return self.python.is_file() and all((ROOT / ".venv/Lib/site-packages" / n).is_dir() for n in NEEDS)
+        return self.python.is_file() and all((ROOT / ("python" if self.whole else ".venv") / "Lib/site-packages" / n).is_dir() for n in NEEDS)
 
     def start(self, step: str, words: str = "", where: str = ""):
         """The step, on its own: if this window were to die, the step goes on. What it says goes to a file."""
@@ -85,6 +87,20 @@ class Hands:
 
     def open(self, what: str) -> None:
         webbrowser.open(what) if what.startswith("https:") else os.startfile(what)
+
+    def driver(self) -> bool:
+        """Zadig, if it came with this folder, with the right driver offered. In service mode the camera has no driver, and Zadig lists it by itself. In mass storage
+        mode it has Windows' own, and then Zadig only shows it in the list of every USB device of this PC: the screen says to choose no other."""
+        if not self.zadig.is_file():
+            self.open(ZADIG)
+            return False
+        every = "true" if self.driverless().endswith(devices.STORAGE) else "false"
+        try:
+            self.zadig.with_name("zadig.ini").write_text(f"[general]\nadvanced_mode = false\nexit_on_success = true\n[device]\nlist_all = {every}\n[driver]\ndefault_driver = 1\n", encoding="ascii")
+            os.startfile(self.zadig, cwd=str(self.zadig.parent))
+        except OSError:                                        # Windows asked for permission, and the person said no
+            pass
+        return True
 
 
 def save_copy(source: Path, to: Path) -> Path:
@@ -238,7 +254,7 @@ class Flow:
         elif name == "setup":
             self.start("setup")
         elif name == "zadig":
-            self.hands.open(ZADIG)
+            self.hands.driver()
         elif name == "guide":
             self.hands.open(GUIDE)
         elif name == "folder":
@@ -320,7 +336,7 @@ class Flow:
         if self.trouble:
             return self.stop()
         if device == "driver" and (goal or not self.plan.all):
-            return Page("driver", "night", title="driver.t", body="driver.b", act="buttons", choices=(("zadig", "driver.ok"),), small="driver.w", art="plugged")
+            return Page("driver here" if self.hands.zadig.is_file() else "driver", "night", title="driver.t", body="driver.b", act="buttons", choices=(("zadig", "driver.open" if self.hands.zadig.is_file() else "driver.ok"),), small="driver.w", art="plugged")
         if goal is None:
             return self.home()
         if self.card == "good":
@@ -358,6 +374,8 @@ class Flow:
     def step(self, action: str) -> Page:
         writes = action in P.WRITES
         words = ("w." + self.name(action) + ".b", "r." + action)[not writes] if action != "use" else "use.b"
+        if action == "use" and self.memory.goal == "try" and self.plan.ram and not self.again:         # it was tried once already: now it is only to use it
+            return Page("loaded", title="loaded.t", body="loaded.b", act="buttons", choices=(("back", "back"),), art="moving" if self.device != "none" else "out")
         if action == "use":
             return Page("use", title="use.t", body="use.b", small="use.again" if self.again else "", act="wait", label="replug.w", art="moving" if self.device != "none" else "out")
         if self.ready() and writes:

@@ -264,7 +264,7 @@ class Plan:
         """The step, or the page for the person, that comes now."""
         goal, since = self.memory.goal, self.memory.since
         if goal == "try":
-            if since <= self.last("used", "status") > self.last("load") and self.ram:
+            if since <= self.last("used", "status") > self.last("load") and self.ram and self.loaded():      # tested another day is not enough: it has to be there now
                 return "tested"
             return self.ram_test()
         if goal == "look":
