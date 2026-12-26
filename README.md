@@ -42,12 +42,31 @@ It also gives a half press of the shutter button by itself after each of those c
 
 | | |
 |---|---|
-| Bit rate | With the menu at 100M, movie at 23.98p, 25p and 29.97p records at about 300 Mbps, so use a V90 card. 50p and 59.94p record at 200 Mbps, and 100p at 280, in XAVC S |
+| Bit rate | up to about 300 Mbps at 23.98p, 25p and 29.97p, and the menu's own everywhere else: see [Bit rate](#bit-rate) |
 | Gyro data | complete, 2,000 samples per second; Gyroflow opens the clips |
 | Shutter at 59.94p | 1/60 or faster. With 1/50 the camera gives each picture twice |
 | Hot pixels | Maximapple's `ddxbase` fix is included, in one form for each size: 0 fixed hot pixels in the 8 clips checked at 4224 × 2816 and ISO 640. At ISO 12800 some remain, as in stock 16:9 |
 | Switching the camera off | open gate goes off and the program stays loaded: hold C1 again |
 | Taking the battery out | everything is gone. Load it again over USB |
+| Pixel Mapping, in the camera's menu | it restarts the camera, so everything is gone too: load it again. Worth doing when a new hot pixel shows up, because the fix uses the camera's own list. On the author's camera it added 7, and one that had been showing in the clips, in 3:2 and in 16:9, was no longer there |
+
+### Bit rate
+
+Only movie at 23.98p, 25p and 29.97p gets more than the menu says. Everything else records at the menu's own bit rate.
+
+| In the camera's menu | Open gate records at about |
+|---|---|
+| 23.98p, 25p or 29.97p, XAVC S or XAVC HS, any setting of 100M or more | **300 Mbps** |
+| The same, settings below 100M | the menu's: 50M gives 50 |
+| 50p or 59.94p, XAVC S 200M | 200 |
+| 59.94p, XAVC HS 100M | 100 |
+| 59.94p, XAVC S-I | 600 (571 measured). At 23.98p and 29.97p it should be the menu's 240 and 300: not tested |
+| 100p, XAVC S | 280 |
+| S&Q, XAVC S 60M | 60 |
+
+- 4224 × 2816 has 43 % more pixels than 4K, so at the same bit rate each pixel gets 30 % fewer bits. At 23.98p, 25p and 29.97p, use a setting of 100M or more.
+- At 300 Mbps and above, use a V90 card. The camera's menu and its remaining time still go by the menu's setting: at 300 Mbps the card fills up to three times faster than the camera says.
+- In XAVC S and XAVC HS, S&Q has only been recorded with the menu at 50M or 60M.
 
 ## What has been tested, and what has not
 
@@ -85,6 +104,7 @@ Everything runs from RAM, and everything in these two tables was done that way o
 | Days of use; takes longer than 5 minutes; the temperature at which the camera shuts down | Not known. The colours of the temperatures are not a warning |
 | PAL in XAVC HS and XAVC S-I; Full HD in PAL; S&Q at 120 in files of 30p and 60p | Not tested |
 | Movie in XAVC S-I at 23.98p and 29.97p | Not tested |
+| S&Q in XAVC S or XAVC HS with the menu at 100M or more | Not tested. Use 50M or 60M |
 | HDMI monitor with open gate on | Not tested |
 
 On the computer, the real ARM64 files run instruction by instruction against a simulated camera, with failed reads and writes at every step, card changes, power cuts and random use.
