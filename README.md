@@ -26,7 +26,7 @@ With both, the camera always starts in normal 16:9, and you switch open gate on 
 
 > **Experimental.** Made for the ZV-E1 with firmware **2.02**, and tested on one camera. On anything else it refuses to write. It may void your warranty. Use it at your own risk.
 
-**The first time, the PC needs a USB driver.** If it is missing, the window says so and opens [Zadig](https://zadig.akeo.ie), which comes with it. **Choose only the device whose USB ID the window tells you**, `054C 0E72` or `054C 0336`: any other device that you choose there stops working until you give it its own driver back. The camera has two USB modes, so this is done twice. From then on that PC does not show the camera as a disk: copy your clips with a card reader. To go back, find the camera in Windows' Device Manager, and uninstall it with its driver.
+**Windows will ask for permission.** To talk to the camera, the window puts on it the USB driver that Windows already has. It asks each time you open the window, and it says Python, from an unknown publisher, because Tragaluz runs on it. It changes the camera's two USB devices, `054C 0E72` and `054C 0336`, and nothing else in your PC. While the window is open, the camera is not seen as a disk. When you close it, it is a disk again.
 
 ## Use it
 
@@ -53,7 +53,7 @@ After that, no cable and no computer:
 
 **Where is it in my PC?** In the folder `Tragaluz`, inside your user folder. A newer Tragaluz-Setup.exe goes on top. To take it off the PC, delete the folder and the shortcut, **but not while the permanent one is in your camera**: what is in `reports` is needed to remove it. Do not share that folder: it has things of your own camera.
 
-**What has been tried?** The programs that go in the camera, on a real one: [the tables are below](#what-has-been-tested-and-what-has-not). The window is new: with a real camera it has done one step, the one that reads how open gate is; loading, installing and removing with it have only been done with the simulated camera. Underneath it runs the same steps that did run on the real one. The installer for the PC has been tried on one PC, which already had the USB driver.
+**Has it been tried?** The method has, on a real ZV-E1, and it worked: open gate was loaded in RAM, and later installed for good, with these same programs and these same steps. It is installed and running on that camera now. **What is new is the window**: it runs those steps for you, so that you do not have to type commands. With the real camera, the window has done the check, with the USB driver of Windows, and that worked too. Loading and installing from the window have been done with the simulated camera. Removing: the uninstaller has run on the real camera before the program went in; taking out an installed one has only been done with the simulated camera. All of this is one camera and one PC. [The tables are below](#what-has-been-tested-and-what-has-not).
 
 **Who wrote the translations?** An AI model, and no native speaker has reviewed them. Corrections are welcome, in `window/texts/`.
 
@@ -158,7 +158,8 @@ The simulated camera was written by the same people who wrote the program. If we
 The camera needs the same: firmware **2.02**, NTSC or PAL, battery at 50 % or more, a card inside, and USB set to **Mass Storage (MSC)**.
 
 - `Tragaluz.zip`, in the [same place](https://github.com/AndrewCis/tragaluz/releases/latest), has the very same files: unpack it and open `Tragaluz.cmd`.
-- With a copy of this repository, you need Python 3.12, the `libusb-win32` driver for `054C:0E72` and `054C:0336`, put with [Zadig](https://zadig.akeo.ie), and these two lines. Then open `Tragaluz.cmd`, or go on by hand.
+- With a copy of this repository, you need Python 3.12 and these two lines. Then open `Tragaluz.cmd`, or go on by hand.
+- By hand, open `0-usb.cmd` first and leave it open: it puts the USB driver on the camera, and takes it off when you finish. If you already had the `libusb-win32` driver from [Zadig](https://zadig.akeo.ie), it still works, and you do not need this.
 
 ```
 py -3.12 -m venv .venv
@@ -169,7 +170,7 @@ py -3.12 -m venv .venv
 
 If another version is loaded, or you have used another open gate tool, take the battery out for 10 seconds first, **with the USB cable unplugged**: with it in, the camera may stay powered and keep everything. Unplug the cable and plug it back in between steps.
 
-1. **Check** (reads only): `1-check.cmd` must say `COMPAT=YES` and `DONE`. If it does not, stop there and open an issue.
+1. **Check** (reads only): `1-check.cmd` must say `COMPAT=YES` and `DONE`. If it does not, stop there and open an issue. If open gate is already running, this stops it until the battery has been out for 10 seconds, also when it is installed.
 2. **Load into RAM**: `2-load.cmd` must say `DONE`.
 3. Unplug, go to photo mode, wait 5 seconds and hold C1.
 4. **Status** (reads only, optional): `3-status.cmd` saves a report of what the program did.
@@ -232,6 +233,7 @@ builds everything from source and says whether the result is byte for byte what 
 | `src/ramhelper.c`, `src/status_ram.c` | what is sent over USB |
 | `src/installer.c`, `src/status.c`, `src/belt.c`, `src/mend.c`, `src/rescue_copy.c`, `tools/permanent.py` | the permanent installer and its ways back ([PERMANENT.md](PERMANENT.md)) |
 | `rescue/` | the signal and the program for a camera that does not switch on ([RECOVERY.md](RECOVERY.md)) |
+| `window/driver.py`, `0-usb.cmd` | puts Windows' own USB driver on the camera, and takes it off |
 | `setup/` | `make.py` makes `Tragaluz-Setup.exe` and `Tragaluz.zip`, with `Setup.cs`. `tests/test_setup.py` tries them |
 | `window/`, `Tragaluz.cmd` | the window: `plan.py` says what comes next, `flow.py` what is seen, `tragaluz.py` draws it. `tests/pretend.py` opens it with a camera that is not there |
 | `tools/gen_4224.py` | makes the tables of changes, and refuses unless the published designs, their headers and the compiled helpers all agree |

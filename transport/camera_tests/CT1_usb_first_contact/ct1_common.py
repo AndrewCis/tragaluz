@@ -12,6 +12,7 @@ Run every CT1 script with the camera environment, isolated:
 import hashlib
 import json
 import plistlib
+import re
 import struct
 import subprocess
 import sys
@@ -205,6 +206,37 @@ def pnp_sony_devices():
         rows = [rows]
     return [{"instance_id": r.get("PNPDeviceID"), "class": r.get("PNPClass"), "name": r.get("Name"),
              "service": r.get("Service"), "status": r.get("Status")} for r in rows]
+
+
+def windows_drivers():
+    """{product id: driver} of the camera's USB devices that are plugged in now, as Windows has them. It asks Windows
+    only: nothing goes to the camera."""
+    import ctypes
+    from ctypes import wintypes
+    cm = ctypes.WinDLL("cfgmgr32")
+    size, out = wintypes.ULONG(), {}
+    if cm.CM_Get_Device_ID_List_SizeW(ctypes.byref(size), "USB", 0x101):
+        return out
+    text = ctypes.create_unicode_buffer(size.value + 1024)
+    if cm.CM_Get_Device_ID_ListW("USB", text, len(text), 0x101):
+        return out
+    for name in ctypes.wstring_at(ctypes.addressof(text), len(text)).split("\0"):
+        m = re.match(r"USB\\VID_054C&PID_([0-9A-F]{4})\\", name, re.I)
+        if not m:
+            continue
+        node, driver, room = wintypes.DWORD(), ctypes.create_unicode_buffer(256), wintypes.ULONG(512)
+        if (cm.CM_Locate_DevNodeW(ctypes.byref(node), name, 0)
+                or cm.CM_Get_DevNode_Registry_PropertyW(node, 5, None, driver, ctypes.byref(room), 0)):
+            driver.value = ""
+        out[int(m[1], 16)] = driver.value.lower()
+    return out
+
+
+def hold():
+    """While this process lives, Tragaluz's window does not take the camera's USB driver off (window/driver.py)."""
+    if sys.platform == "win32":
+        import ctypes
+        ctypes.WinDLL("kernel32").CreateMutexW(None, False, "Local\\Tragaluz step")
 
 
 def ioreg_sony_devices():

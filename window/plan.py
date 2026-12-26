@@ -24,7 +24,8 @@ STOPS = {P.DANGER: "danger", P.BESIDE: "beside", P.NOT_MENDED: "not_mended", P.U
 NEXT = {"danger": "uninstall", "beside": "compare", "not_mended": "compare", "pieces": "mend", "unknown": "status", "earlier": "uninstall", "uncertain": "status",
         "open_usr": "status", "locked": "status", "belt_stays": "belt-off", "belt_half": "belt-off", "tried": "belt-off", "changed": "look"}
 CAUSES = (("the camera returned", "wrong"), ("is not a ZV-E1", "wrong"), ("needed", "none"), ("EXPECTED on a first run", "driver"), ("no libusb library", "driver"),
-          ("did not come back", "back"), ("still has a report", "memory"), ("result file is already", "memory"), ("left its own file", "leftover"), ("libJit.so is already", "leftover"))
+          ("did not come back", "back"), ("still has a report", "memory"), ("result file is already", "memory"), ("left its own file", "leftover"), ("libJit.so is already", "leftover"),
+          ("a step with the belt", "belt_stays"), ("left the report of its last step", "left"), ("Previous report in RAM", "uncertain"))
 WAIT = 120                                                     # seconds before anything else, when it is not known how a step that writes ended
 
 

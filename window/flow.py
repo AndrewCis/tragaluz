@@ -16,11 +16,11 @@ from pathlib import Path
 from typing import NamedTuple
 
 import devices
+import driver
 import plan as L
 
 P, ROOT = L.P, L.ROOT
 GUIDE = "https://github.com/AndrewCis/tragaluz/blob/main/RECOVERY.md"
-ZADIG = "https://zadig.akeo.ie"
 NEEDS = ("usb", "libusb_package", "importlib_resources", "Cryptodome")
 STEPS = (*L.TOOLS, *P.STEPS)
 GOALS = {"try": "try", "install": "install", "goon": "install", "remove": "remove", "look": "look"}
@@ -47,13 +47,18 @@ class Hands:
 
     whole = (ROOT / "python/python.exe").is_file()             # the installer's folder brings its own Python, with the four components in it
     python = ROOT / ("python/python.exe" if whole else ".venv/Scripts/python.exe")
-    zadig = ROOT / "zadig/zadig.exe"                           # and Zadig, which puts the USB driver
+    helper = None                                              # driver.py as administrator, once the person has said yes
 
     def device(self) -> str:
         return devices.camera(devices.sony())
 
-    def driverless(self) -> str:
-        return next((f"054C {p}" for p, d in devices.sony() if p in (devices.STORAGE, devices.SERVICE)), f"054C {devices.STORAGE}")
+    def helping(self) -> bool:
+        """The permission was given, and whoever puts the USB driver is there."""
+        return driver.alive(self.helper)
+
+    def permit(self) -> None:
+        if not self.helping():
+            self.helper = driver.permit()
 
     def cards(self) -> list[Path]:
         return devices.cards()
@@ -73,7 +78,8 @@ class Hands:
             tool, word = L.TOOLS.get(step, ("permanent.py", step))
             line = [str(self.python), "-I", "-B", "-X", "utf8", "-u", str(ROOT / "tools" / tool), word, *([where] if where else [])]
         with log.open("wb") as out:
-            p = subprocess.Popen(line, cwd=ROOT, stdin=subprocess.PIPE, stdout=out, stderr=subprocess.STDOUT, creationflags=0x08000000)
+            p = subprocess.Popen(line, cwd=ROOT, stdin=subprocess.PIPE, stdout=out, stderr=subprocess.STDOUT, creationflags=0x08000000,
+                                 env=os.environ | ({"TRAGALUZ_USB": "1"} if self.helping() else {}))
         try:
             p.stdin.write((words + "\n").encode())
             p.stdin.close()
@@ -87,20 +93,6 @@ class Hands:
 
     def open(self, what: str) -> None:
         webbrowser.open(what) if what.startswith("https:") else os.startfile(what)
-
-    def driver(self) -> bool:
-        """Zadig, if it came with this folder, with the right driver offered. In service mode the camera has no driver, and Zadig lists it by itself. In mass storage
-        mode it has Windows' own, and then Zadig only shows it in the list of every USB device of this PC: the screen says to choose no other."""
-        if not self.zadig.is_file():
-            self.open(ZADIG)
-            return False
-        every = "true" if self.driverless().endswith(devices.STORAGE) else "false"
-        try:
-            self.zadig.with_name("zadig.ini").write_text(f"[general]\nadvanced_mode = false\nexit_on_success = true\n[device]\nlist_all = {every}\n[driver]\ndefault_driver = 1\n", encoding="ascii")
-            os.startfile(self.zadig, cwd=str(self.zadig.parent))
-        except OSError:                                        # Windows asked for permission, and the person said no
-            pass
-        return True
 
 
 def save_copy(source: Path, to: Path) -> Path:
@@ -125,7 +117,8 @@ class Flow:
         self.fail: tuple[str, str] | None = None
         self.device, self.seen, self.used = "none", clock(), False
         self.count = self.card = None
-        self.force = self.again = self.closing = self.bad_folder = False
+        self.force = self.again = self.closing = self.bad_folder = self.twice = False
+        self.asked = 0.0
         self.setup = "" if hands.ready() else "setup"
         self.before: set = set()
         self.look()
@@ -224,9 +217,12 @@ class Flow:
             self.fail = ("reports" if "an earlier `look`" in self.said() else "other", step)
             return
         end = self.plan.end[id(r)]
-        if end == "driver":
-            self.fail = None if self.hands.device() == "driver" else ("back", step)
+        if end == "driver" and not self.twice and self.hands.device() in ("driver", "ready"):          # it waits in service mode, and nothing was sent: the same step goes on from there
+            self.fail, self.used, self.twice = None, False, True
+        elif end == "driver":
+            self.fail = ("back", step)
         else:
+            self.twice = False
             self.fail = None if end == "good" or end in L.NEXT or end in ("not_loaded", "other_version") else (end, step)
         self.again = step == "used" and self.plan.untried()
 
@@ -253,8 +249,9 @@ class Flow:
                 self.count = self.clock() + 10
         elif name == "setup":
             self.start("setup")
-        elif name == "zadig":
-            self.hands.driver()
+        elif name == "permit":
+            self.hands.permit()
+            self.asked = self.clock()
         elif name == "guide":
             self.hands.open(GUIDE)
         elif name == "folder":
@@ -292,7 +289,7 @@ class Flow:
         plan, raw = self.plan, next((r.raw for r in reversed(self.plan.all) if r.step == "status" and r.raw), b"")
         failed = raw.partition(b"\nopen_gate=")[2].partition(b" failed=")[2].split(b"\n")[0].decode("ascii", "replace")
         at = L.place(self.action if self.memory.goal == "install" and self.action else plan.install(), plan.level)
-        return {"n": min(at + 1, len(L.WAY)), "m": len(L.WAY), "id": self.hands.driverless(), "failed": failed or "0"}
+        return {"n": min(at + 1, len(L.WAY)), "m": len(L.WAY), "failed": failed or "0"}
 
     def level(self) -> int:
         goal, a = self.memory.goal, self.action
@@ -335,8 +332,8 @@ class Flow:
             return Page("fail " + key, "night", title="fail.t", body="e." + key, act="buttons", choices=choices, art="camera")
         if self.trouble:
             return self.stop()
-        if device == "driver" and (goal or not self.plan.all):
-            return Page("driver here" if self.hands.zadig.is_file() else "driver", "night", title="driver.t", body="driver.b", act="buttons", choices=(("zadig", "driver.open" if self.hands.zadig.is_file() else "driver.ok"),), small="driver.w", art="plugged")
+        if device == "driver" and goal:
+            return self.permission()
         if goal is None:
             return self.home()
         if self.card == "good":
@@ -361,7 +358,7 @@ class Flow:
 
     def home(self) -> Page:
         plan = self.plan
-        if self.device not in ("ready", "after"):
+        if self.device not in ("ready", "after", "driver"):
             return Page("connect", "night", title="connect.t", body="connect.b", small="connect.other" if self.device == "other" else "", act="wait", label="connect.w", art="out")
         if plan.level == 8:
             menu = ("look", "remove")
@@ -389,6 +386,14 @@ class Flow:
             return Page("soon " + action, title="busy.load.t" if action == "load" else "busy.read.t" if not writes else f"w.{self.name(action)}.t", body=words, act="wait", label="connect.w")
         return Page("replug " + action, title="replug.t", body=body, small="connect.other" if self.device == "other" else "", act="wait", label="replug.w", art="moving")
 
+    def permission(self) -> Page:
+        """Windows has the camera as a disk, or in service mode has no driver for it."""
+        if not self.hands.helping():
+            return Page("driver", "night", title="driver.t", body="driver.b", act="buttons", choices=(("permit", "driver.ok"), ("back", "back")))
+        if self.clock() - max(self.seen, self.asked) < 20:
+            return Page("driver busy", "dusk", title="driver.go", body="busy.b", act="busy")
+        return Page("driver bad", "night", title="fail.t", body="driver.bad", act="wait", label="replug.w", art="moving")
+
     def battery(self) -> Page:
         if self.count is not None:
             return Page("count", title="battery.t", body="battery.count", act="count", art="battery")
@@ -402,6 +407,8 @@ class Flow:
         page = Page("stop " + key, "red", title="stop.t", body="stop." + key, act="wait", label="replug.w", art="moving", links=("guide",))
         if wait:
             return page._replace(label=f"stop.wait:{wait}", art="plugged")
+        if self.device == "driver" and not self.hands.helping():
+            return page._replace(act="buttons", choices=(("permit", "driver.ok"),), small="driver.s", art="plugged")
         if step in P.WRITES and self.ready():
             return page._replace(act="hold", label="hold_remove" if step == "uninstall" else "hold", small=f"w.{step}.b" if step == "mend" else "", art="plugged")
         return page

@@ -317,13 +317,13 @@ def camera(world, answers, typed):
         builtins.input = lambda *_: typed.pop(0) if typed else ""
         service.connect = connect
 
-        def step(*argv, there=None):
+        def step(*argv, there=None, main=P.main):
             left.clear()
             left.update(there or {})
             before = len(sent)
             O.DEVICE_INFO_SHA = real[4]
             try:
-                rc, out = quiet(P.main, list(argv))
+                rc, out = quiet(main, list(argv))
             finally:
                 O.DEVICE_INFO_SHA = real[4]
                 O.R.make_sim = real[9]
@@ -351,6 +351,7 @@ def the_refusals():
         assert rc == 0 and sent == ["beltoff"] and "\nDONE. " in out, out[-900:]
         rc, out, sent = step("look", there={"/tmp_wbshd/readcheck_result.txt": b"another tool's"})
         assert rc == 1 and sent == [] and "NOT COMPLETED" in out, out[-900:]
+        assert "still has a report from another tool" in out and "battery out for 10 seconds" in out
         rc, out, sent = step()                                 # without a step: what is done and what comes next
         assert rc == 0 and sent == [] and "INSTALLED ON ONE REAL CAMERA ONLY" in out and "Next:" in out
         rc, out, sent = step("card", str(DIST / "manifest.json"))
@@ -364,6 +365,47 @@ def the_refusals():
                 rc, out, sent = step(s, "--rehearse")
                 assert rc == 0 and sent == [] and "The USB port was not touched." in out, (s, out)
     print("PASS  nothing is sent without the steps before it, without its phrase, or to a camera that is not as expected")
+
+
+def the_other_copy():
+    """The camera still has the report of a step done from another folder. Only the ones that leave nothing halfway are saved and let the next try go on;
+    and where a step that writes may have been cut, nothing here says to take the battery out."""
+    O, there, typed = P.O, lambda raw: {"/tmp_wbshd/readcheck_result.txt": raw}, []
+    for s, (*_, title) in P.STEPS.items():
+        assert title.endswith("reads only") is (s not in P.WRITES), s
+        assert O.OURS.match(P.first_lines(s))[1].decode() == title
+    assert all(O.OURS.match(O.first_lines(m))[1].decode().endswith(("reads only", "nothing written to the flash")) for m in O.MODES)
+    head = O.first_lines("check") + b"COMPAT=YES\nOUTCOME: COMPAT_DONE\n"
+    check = head + f"== done, bytes written before this line: {len(head)}\n".encode()
+    saved = lambda name: sorted(P.REPORTS.glob("*/" + name))
+    with contextlib.closing(E.World("t300")) as w, camera(w, {"status": report("status", *GOOD["status"]), "beltoff": report("belt-off", *GOOD["belt-off"])}, typed) as step:
+        for main, name in ((P.main, "status"), (O.main, "check")):
+            for old in (check, report("look", *GOOD["look"]), report("belt-place", *GOOD["belt-place"])):
+                n = len(saved(O.OTHER))
+                rc, out, sent = step(name, there=there(old), main=main)
+                assert rc == 1 and sent == [] and O.LEFT in out and "battery" not in out and [f.read_bytes() for f in saved(O.OTHER)].count(old) == 1 and len(saved(O.OTHER)) == n + 1, out[-900:]
+                rc, out, sent = step(name, there=there(old), main=main)
+                assert len(sent) == 1 and "the one already saved here" in out, out[-900:]
+                for f in saved(O.OTHER):
+                    f.unlink()
+            for old in (check[:-1], b"another tool's", b""):
+                rc, out, sent = step(name, there=there(old), main=main)
+                assert rc == 1 and sent == [] and "still has a report from another tool" in out and not saved(O.OTHER), out[-900:]
+            for s in ("trial-1", "trial-2", "trial-3", "uninstall", "install", "mend", "belt-on"):
+                for old in (report(s, *GOOD[s])[:-1], P.first_lines(s)) + ((report(s, *GOOD[s]),) if main is O.main and s != "belt-on" else ()):
+                    rc, out, sent = step(name, there=there(old), main=main)
+                    assert rc == 1 and sent == [] and "Do NOT switch the camera off" in out and "out for 10" not in out and not saved(O.OTHER) and not saved(P.PREVIOUS), (s, out[-900:])
+            rc, out, sent = step(name, there=there(report("belt-on", *GOOD["belt-on"])), main=main)
+            assert rc == 1 and sent == [] and O.LEFT_BELT in out and "out for 10" not in out, out[-900:]
+            typed.append("BELT OFF")
+            rc, out, sent = step("belt-off", there=there(report("belt-on", *GOOD["belt-on"])))
+            assert rc == 0 and sent == ["beltoff"], out[-900:]
+            for f in saved(O.OTHER):
+                f.unlink()
+        rc, out, sent = step("look", there=there(report("install", *GOOD["install"])))
+        assert rc == 1 and sent == [] and P.EARLIER in out and len(saved(P.PREVIOUS)) == 1, out[-900:]
+        assert w.flash_log == [] and w.usr.log == []
+    print("PASS  a report left by another copy: saved, and the next try goes on; if it may be of a write that was cut, the camera stays on")
 
 
 def the_ram_test():
@@ -522,5 +564,5 @@ def the_rescue():
 
 
 if __name__ == "__main__":
-    for f in (the_files, the_script, another_version_was_here, the_words, the_order, the_refusals, the_ram_test, the_whole_way, the_rescue):
+    for f in (the_files, the_script, another_version_was_here, the_words, the_order, the_refusals, the_other_copy, the_ram_test, the_whole_way, the_rescue):
         f()

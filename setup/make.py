@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Makes Tragaluz-Setup.exe and Tragaluz.zip: what is committed in this repository, plus the Python that runs this and the four components of the camera's side, plus Zadig.
+"""Makes Tragaluz-Setup.exe and Tragaluz.zip: what is committed in this repository, plus the Python that runs this and the four components of the camera's side.
 
-    .venv/Scripts/python.exe -X utf8 setup/make.py path/to/zadig-2.9.exe        leaves them in build/setup/
+    .venv/Scripts/python.exe -X utf8 setup/make.py        leaves them in build/setup/
 
 It downloads nothing. The program is compiled with the C# compiler that comes with Windows."""
 import hashlib
@@ -18,14 +18,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "build/setup"
 CSC = Path("C:/Windows/Microsoft.NET/Framework64/v4.0.30319/csc.exe")
-ZADIG = "4ecaa95df3da3621486a043aef8b3050b8bafe7c901402871e816229ef82039b"            # 2.9, signed by Akeo Consulting
 PARTS = ("usb", "libusb_package", "importlib_resources", "Cryptodome", "pyusb-*.dist-info", "libusb_package-*.dist-info", "importlib_resources-*.dist-info", "pycryptodomex-*.dist-info")
 NOT = re.compile(r"(^|/)(__pycache__|test|tests|idlelib|ensurepip|turtledemo|lib2to3|SelfTest|site-packages|demos|tzdata)(/|$)|^DLLs/_(test|ctypes_test)|\.(pyc|pdb|lib)$")
-ABOUT = """Zadig 2.9, by Pete Batard (Akeo Consulting): https://zadig.akeo.ie
-It puts the USB driver that Tragaluz needs. The file is as its author signed it, SHA-256 {sum}.
-GNU General Public License, version 3 or later: the same text as LICENSE, in the folder above.
-Source code: https://github.com/pbatard/libwdi/releases/tag/v1.5.1
-"""
 
 
 def python_files(home: Path):
@@ -39,7 +33,7 @@ def python_files(home: Path):
                 yield rel, f
 
 
-def payload(zadig: Path) -> dict[str, bytes]:
+def payload() -> dict[str, bytes]:
     assert not subprocess.run(["git", "status", "--porcelain"], cwd=ROOT, capture_output=True, text=True, check=True).stdout, "there is something without committing"
     out = {}
     with tarfile.open(fileobj=io.BytesIO(subprocess.run(["git", "archive", "HEAD"], cwd=ROOT, capture_output=True, check=True).stdout)) as t:
@@ -58,9 +52,6 @@ def payload(zadig: Path) -> dict[str, bytes]:
             rel = f.relative_to(site).as_posix()
             if not NOT.search(rel) and f.name not in ("direct_url.json", "uv_cache.json", "RECORD", "INSTALLER", "REQUESTED"):
                 out["python/Lib/site-packages/" + rel] = f.read_bytes()
-    raw = zadig.read_bytes()
-    assert hashlib.sha256(raw).hexdigest() == ZADIG, "that is not Zadig 2.9"
-    out["zadig/zadig.exe"], out["zadig/ABOUT.txt"] = raw, ABOUT.format(sum=ZADIG).encode()
     work = OUT / "pyc"                                         # compiled beforehand: the window opens sooner, and nothing is written there later
     for rel in [r for r in out if r.startswith("python/Lib/") and r.endswith(".py")]:
         src = work / "x.py"
@@ -91,7 +82,7 @@ def zipped(files: dict[str, bytes], top: str = "") -> bytes:
 def main() -> None:
     shutil.rmtree(OUT, ignore_errors=True)
     OUT.mkdir(parents=True)
-    files = payload(Path(sys.argv[1]))
+    files = payload()
     inside = zipped(files)
     work = OUT / "work"
     work.mkdir()

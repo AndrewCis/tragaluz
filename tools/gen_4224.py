@@ -533,7 +533,7 @@ def file_more():
 
     XAVC S-I at this size was recorded on two other ZV-E1 with 2.02, at 25p and at 23.98p, with the same places changed (issue 60 of
     ArcaneLantern's repository, 5 and 6 December 2026: every frame decoded). At 29.97p and 59.94p, and in S&Q, nobody says so. The menu's
-    bit rates stay: each picture has 57 % of the bits for each pixel that it has in 16:9. There is no HEVC at 29.97p on this camera's menu."""
+    bit rates stay: each picture has 70 % of the bits for each pixel that it has in 16:9. There is no HEVC at 29.97p on this camera's menu."""
     like = {off: w for off, _, kind, _, w in file_60(at_4224=True) if kind}
     av = []
     for n, key, p, lv in MORE_SI + MORE_SQ:

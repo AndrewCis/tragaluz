@@ -14,6 +14,7 @@ then (unless --no-probes) DeviceInfo.xml and /proc/cmdline, then the stop reques
 Every packet passes the guards in ct1_common. Nothing is retried.
 """
 import argparse
+import os
 import struct
 import sys
 import time
@@ -121,9 +122,39 @@ def reads(session, camera, probes, pred):
 
 # ------------------------------------------------------------ real USB devices
 
+def windows_devices():
+    """The same as libusb_devices, on Windows. Each device goes through the library that speaks to its driver: libusb 0.1
+    for libusb-win32 (Zadig), and libusb 1.0, from the libusb-package wheel, for Windows' own WinUSB and for libusbK."""
+    import usb.core
+    from pmca.usb.driver import USB_CLASS_MSC, USB_CLASS_VENDOR_SPECIFIC, UsbDeviceHandle
+    found = {USB_CLASS_MSC: [], USB_CLASS_VENDOR_SPECIFIC: []}
+    for product, driver in c.windows_drivers().items():
+        if driver == "libusb0":
+            import usb.backend.libusb0
+            backend = usb.backend.libusb0.get_backend()
+        elif driver in ("winusb", "libusbk"):
+            import libusb_package
+            backend = libusb_package.get_libusb1_backend()
+        else:
+            continue
+        if backend is None:
+            raise usb.core.NoBackendError("no library for %s" % driver)
+        for dev in usb.core.find(find_all=True, backend=backend, idVendor=c.SONY_VID, idProduct=product):
+            interface = next((i for config in dev for i in config), None)
+            if interface is not None and interface.bInterfaceClass in found:
+                found[interface.bInterfaceClass].append(UsbDeviceHandle(dev, dev.idVendor, dev.idProduct))
+    return found[USB_CLASS_MSC], [d for d in found[USB_CLASS_VENDOR_SPECIFIC] if d.idProduct in SENSER_PIDS]
+
+
 def libusb_devices():
     """(mass-storage handles, service handles) that libusb can see, Sony only."""
     import usb.core
+    if sys.platform == "win32":
+        try:
+            return windows_devices()
+        except usb.core.NoBackendError:
+            raise c.StopTest("pyusb found no libusb library. The camera's USB driver is not in place yet: "
+                             "open Tragaluz.cmd, or do the Zadig step, then run again")
     from pmca.usb.driver.generic import libusb
     try:
         msc = list(libusb.MscContext().listDevices(c.SONY_VID))
@@ -137,11 +168,15 @@ def libusb_devices():
 
 
 def wait_for_service_device(session):
-    for _ in range(40):                  # 20 s; 5 s was too short now and then on macOS (the step stopped before sending anything)
+    limit = time.monotonic() + 20        # 5 s was too short now and then on macOS (the step stopped before sending anything)
+    more = os.environ.get("TRAGALUZ_USB") == "1"         # the window is putting the driver: the first time Windows takes longer
+    while time.monotonic() < limit + (40 if more and c.windows_drivers().get(0x0336) == "" else 0):
         time.sleep(0.5)
         try:
             _msc, senser = libusb_devices()
             if len(senser) == 1:
+                if sys.platform == "win32" and senser[0].handle.backend.__module__.endswith("libusb1"):
+                    senser[0].handle.get_active_configuration()       # it can be opened: Windows has finished with it
                 return senser[0]
         except Exception:
             pass
@@ -161,6 +196,7 @@ def live(session, probes):
 def connect(session):
     """Find the camera, switch it to service mode if needed, return the service device's driver."""
     c.use_pmca()
+    c.hold()
     c.print_pnp(session, "start")
     msc, senser = libusb_devices()
     try:
@@ -196,8 +232,8 @@ def connect(session):
             if there:
                 session.results["service_device_seen_by_windows"] = c.mask_instance_id(there[0]["instance_id"])
                 raise c.StopTest("EXPECTED on a first run: the camera is in service mode (054C:0336) but that "
-                                 "device has no libusb driver yet. Leave the camera connected and on, install "
-                                 "libusb-win32 for it with Zadig, then run this command again")
+                                 "device has no USB driver yet. Leave the camera connected and on, open Tragaluz.cmd "
+                                 "or install libusb-win32 for it with Zadig, then run this command again")
             raise c.StopTest("the camera did not come back as a service device within 20 seconds")
     from pmca.usb.driver.generic import libusb
     session.results["service_interface_class"] = 255         # it was listed by interface class 255

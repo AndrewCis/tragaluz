@@ -9,7 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 PY = [sys.executable, "-X", "utf8"]
 # in two turns: the ones of the second start many processes each, and every process holds the memory of a simulated camera
-TURNS = (("test_opengate", "test_permanent", "test_unpack", "test_pixels", "test_by_mode", "test_rules", "test_engine", "test_tables"), ("test_camera", "test_one_program"), ("test_installer", "test_window"))
+TURNS = (("test_opengate", "test_permanent", "test_unpack", "test_pixels", "test_by_mode", "test_rules", "test_engine", "test_tables", "test_driver"), ("test_camera", "test_one_program"), ("test_installer", "test_window"))
 
 
 def main():

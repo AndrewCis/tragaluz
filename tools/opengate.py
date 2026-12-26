@@ -36,6 +36,15 @@ MODES = {                      # helper, level line, outcome line
 HELPER_SECONDS = 120           # a helper answers when it is done; the kit's own 5 s are too short
 TITLES = {"check": "compatibility check, reads only", "load": "RAM test, nothing written to the flash", "status": "status, reads only"}
 END = re.compile(rb"^== done, bytes written before this line: ([0-9]{1,8})\n\Z", re.M)
+OTHER = "other_report.bin"
+OURS = re.compile(rb"readcheck 1 level [0-9]+\neuid 0\n== ZV-E1 2\.02 [^\n]{1,80} rate=[0-9]+M: ([^\n]{1,90}) ==\n")
+LEFT = ("another copy of this tool left the report of its last step in the camera's memory. That step left nothing halfway. The report is saved here now, as other_report.bin, and nothing "
+        "else was done. Unplug the cable, plug it back in and do this same step again")
+LEFT_BELT = ("another copy of this tool left the report of a step with the belt in the camera's memory. It is saved here now, as other_report.bin, and nothing else was done. The belt may still "
+             "be ON: do not switch the camera off yet. Unplug the cable, plug it back in and run `permanent.py belt-off`")
+KEEP_ON = ("STOP. The camera still has the report of a step that writes in its permanent memory, done from another copy of this tool, and how it ended is not known here. Nothing else was done. "
+           "Do NOT switch the camera off and do NOT take the battery out. Go back to that other copy if you have it. If you do not, unplug the cable, plug it back in and run `permanent.py status`, "
+           "which saves that report.")
 make_sim = R.make_sim
 
 
@@ -57,7 +66,7 @@ class SavedHere:
     CLEAR_SHA: so only one that is already here, byte for byte."""
 
     def __init__(self, root: Path):
-        self.known = {hashlib.sha256(f.read_bytes()).hexdigest() for f in root.glob("CT6_*/readcheck_result.txt")}
+        self.known = {hashlib.sha256(f.read_bytes()).hexdigest() for name in ("readcheck_result.txt", OTHER) for f in root.glob("CT6_*/" + name)}
 
     def __eq__(self, other):
         return other in self.known
@@ -68,7 +77,7 @@ class SavedHere:
 # What the kit says when it stops, where it names options of its own script that are not here, and what to do with this one.
 PLAIN = (
     ("a result file is already on the RAM disk",
-     "the camera's memory still has a report from another tool, or from another copy of this one. Nothing was changed. Unplug the USB cable, switch the "
+     "the camera's memory still has a report from another tool, or one that is cut. Nothing was changed. Unplug the USB cable, switch the "
      "camera off, take the battery out for 10 seconds and start again from 1-check. The cable has to be out: with it in, the camera may keep its memory. "
      "That also removes the program, if it was loaded"),
     ("a libJit.so is already on the service partition",
@@ -96,6 +105,22 @@ class Session(c.Session):
         if plain(error) != error:
             self.log("kit", text=error)
         return super().finish(status, plain(error))
+
+
+def left_here(session, old: bytes) -> None:
+    """The camera has a report that is not saved here. Of a step that leaves nothing halfway, it is saved, and the next try goes on. It comes back only
+    if the report is of a step that writes: then nobody should take the battery out before knowing how it ended."""
+    ours, end = OURS.match(old), END.search(old)
+    if not ours:
+        raise c.StopTest(PLAIN[0][0])
+    title, done = ours[1].decode("utf8", "replace"), bool(end and 0 < end.start() == int(end[1]))
+    reads = title.endswith(("reads only", "nothing written to the flash"))
+    if done and (reads or title.startswith(("belt ", "the place of the card"))):
+        session.save_bytes(OTHER, old)
+        raise c.StopTest(LEFT_BELT if title.startswith("belt ") else LEFT)
+    if reads:
+        raise c.StopTest(PLAIN[0][0])
+    session.keep_on = True
 
 
 def manifest() -> dict:
@@ -193,6 +218,7 @@ def main(argv=None) -> int:
     with Session(f"og4224_{MODES[a.command][0]}", test="CT6") as session:
         session.results.update(firmware=FIRMWARE, model=MODEL, which=a.command, library_sha256=R.LIB_SHA256,
                                pc={"platform": platform.platform(), "python": sys.version.split()[0]})
+        session.archive_previous = left_here
         inner = SlowRead(service.connect(session))
         try:
             R.service_session(session, inner, lambda camera: R.body_run(session, camera, lib), lib)
@@ -204,7 +230,12 @@ def main(argv=None) -> int:
     if raw:
         print("\n" + raw.decode("utf8", "replace"))
     ok = exchanged and went_well(a.command, raw)
-    print("DONE." if ok else "NOT COMPLETED. If you are in doubt, unplug the cable and take the battery out for 10 seconds: that removes the program.")
+    if getattr(session, "keep_on", False):
+        print(KEEP_ON)
+    elif (session.dir / OTHER).is_file():
+        print("NOT COMPLETED. The camera had a report from another copy of this tool: the reason is above.")
+    else:
+        print("DONE." if ok else "NOT COMPLETED. If you are in doubt, unplug the cable and take the battery out for 10 seconds: that removes the program.")
     print(f"Saved in {session.dir}. Unplug the cable and plug it back in before another step.")
     return 0 if ok else 1
 

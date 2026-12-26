@@ -51,7 +51,7 @@ def main() -> None:
                          "sys.path[:0] = ['window', 'tools', 'transport/third_party/sony-pmca-re']\n"
                          "import flow, plan, tragaluz, permanent, opengate\n"
                          "from pmca.usb.driver.generic import libusb\n"
-                         "h = flow.Hands(); print(h.ready(), h.whole, h.python.is_file(), h.zadig.is_file(), libusb_package.find_library('libusb-1.0') is not None)\n"
+                         "h = flow.Hands(); print(h.ready(), h.whole, h.python.is_file(), h.helping() is False, libusb_package.find_library('libusb-1.0') is not None)\n"
                          "r = tkinter.Tk(); r.withdraw(); print(r.tk.call('info', 'patchlevel')); r.destroy()\n"
                          "import os\n"
                          "mine = os.getcwd().lower(); print(*{m.__file__ for m in list(sys.modules.values()) if getattr(m, '__file__', None) and not os.path.abspath(m.__file__).lower().startswith(mine)})")

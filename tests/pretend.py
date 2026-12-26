@@ -43,7 +43,8 @@ class Clock:
 
 class Pretend(F.Hands):
     def __init__(self, root: Path, clock=None, seconds=0.0):
-        self.root, self.clock, self.seconds, self.zadig = root, clock, seconds, root / "zadig/zadig.exe"
+        self.root, self.clock, self.seconds = root, clock, seconds
+        self.on, self.says = True, True                        # whether the PC has the driver on, and what the person says when Windows asks
         self.cable, self.now, self.reader, self.components = False, "none", [], True
         self.line = self.program = self.ram = self.belt = self.ran = self.alive = self.old = False
         self.tested = set()
@@ -52,7 +53,7 @@ class Pretend(F.Hands):
 
     # ---------------------------------------------------- the person's hands
     def plug(self):
-        self.cable, self.now = True, "ready"
+        self.cable, self.now = True, "ready" if self.on else "driver"
 
     def unplug(self):
         self.cable, self.now = False, "none"
@@ -72,8 +73,13 @@ class Pretend(F.Hands):
     def device(self):
         return self.now
 
-    def driverless(self):
-        return "054C 0E72"
+    def helping(self):
+        return self.on
+
+    def permit(self):
+        self.on = self.on or self.says
+        if self.on and self.now == "driver":
+            self.now = "ready"
 
     def cards(self):
         return self.reader
@@ -216,6 +222,7 @@ def main():
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d, Here(Path(d)):
         W.ctypes.windll.shcore.SetProcessDpiAwareness(1)
         hands = Pretend(Path(d), seconds=4)
+        hands.on = False                                       # as in a new PC: Windows has it as a disk
         flow = F.Flow(hands)
         root = tk.Tk()
         w = W.Window(root, flow, sys.argv[1] if len(sys.argv) > 1 else None)

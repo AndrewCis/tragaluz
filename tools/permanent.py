@@ -233,6 +233,7 @@ def of_a_writer(raw: bytes) -> bool:
 
 def keep_previous(session, raw: bytes) -> None:
     """The camera had a report that is not saved here. If it is of a step that writes, it is saved before anything else is done; and this step stops."""
+    O.left_here(session, raw)                                  # it comes back only if the report is of a step that writes
     if not of_a_writer(raw):
         return
     digest = session.save_bytes(PREVIOUS, raw)
@@ -520,8 +521,7 @@ def send(step: str, without_belt: bool = False, only_rehearse: bool = False) -> 
     REPORTS.mkdir(exist_ok=True)
     raw, exchanged = b"", False
     with O.Session(f"og4224_{STEPS[step][0]}", test="CT6") as session:
-        if step == "status" or step in WRITES:
-            session.archive_previous = keep_previous
+        session.archive_previous = keep_previous
         session.results.update(firmware=O.FIRMWARE, model=O.MODEL, which=step, library_sha256=O.R.LIB_SHA256, pc={"platform": platform.platform(), "python": sys.version.split()[0]})
         inner = O.SlowRead(service.connect(session))
         try:
@@ -542,6 +542,9 @@ def finish(step: str, folder: Path, raw: bytes, exchanged: bool = True) -> int:
     """What the report says, in words, and what to do next."""
     if (folder / (PREVIOUS + ".sha256")).is_file():
         print(EARLIER, folder)
+        return 1
+    if (folder / O.OTHER).is_file():
+        print("NOT COMPLETED. The camera had a report from another copy of this tool: the reason is above.", folder)
         return 1
     ok = exchanged and went_well(step, raw)
     if raw:

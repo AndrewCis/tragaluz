@@ -210,9 +210,12 @@ NO_ANSWER = lambda h, s: (None, "the write got no answer; the result is not read
 SAYS = lambda *lines: lambda h, s: (T.report(s, *lines) if s in P.STEPS else Q.loader(L.TOOLS[s][1], *lines), "", True)
 ENDS = {                                                       # what goes wrong: at which step, the screen, and the only step that goes next
     "wrong": ("check", lambda h, s: (None, "this is not a ZV-E1 with firmware 2.02; nothing else is sent", False), "fail wrong", None),
-    "none": ("check", lambda h, s: (None, "libusb sees 2 Sony mass-storage and 0 Sony service devices; exactly one camera is needed. Check the Zadig step", False), "fail none", None),
+    "none": ("check", lambda h, s: (None, "libusb sees 2 Sony mass-storage and 0 Sony service devices; exactly one camera is needed. Check the driver", False), "fail none", None),
     "back": ("check", lambda h, s: (None, "the camera did not come back as a service device within 20 seconds", False), "fail back", None),
     "memory": ("check", lambda h, s: (None, "the camera's memory still has a report from another tool, or from another copy", False), "fail memory", None),
+    "left": ("check", lambda h, s: (None, Q.O.LEFT, False), "fail left", None),
+    "left_belt": ("check", lambda h, s: (None, Q.O.LEFT_BELT, False), "stop belt_stays", "belt-off"),
+    "left_writer": ("check", lambda h, s: (None, "Previous report in RAM. Nothing written. Keep power on and review the saved session.", False), "stop uncertain", "status"),
     "leftover": ("check", lambda h, s: (None, "another tool left its own file in the camera's service folder", False), "fail leftover", None),
     "refused": ("check", "refused", "fail other", None),
     "incompatible": ("check", lambda h, s: (Q.loader("check", "COMPAT=NO"), "", True), "incompatible", None),
@@ -384,36 +387,69 @@ def not_while_it_works():
         hands.now = "other"
         go(flow)
         assert "connect.other" in keep(flow).key
+    with place() as (root, clock, hands):                      # a PC where the camera is a disk: Windows has to give permission, and nothing goes to the camera before
+        hands.on, hands.says = False, False
+        flow = F.Flow(hands, clock=clock)
+        hands.plug()
+        go(flow)
+        assert keep(flow).key.startswith("home")
+        flow.press("try")
+        go(flow, 5)
+        assert keep(flow).choices[0] == ("permit", "driver.ok") and not hands.did
+        flow.press("permit")                                   # the person says no
+        go(flow, 5)
+        assert keep(flow).key.startswith("driver ") and not hands.did
+        hands.on = True                                        # yes, but something is using the card
+        flow.press("permit")
         hands.now = "driver"
         go(flow)
-        assert keep(flow).key.startswith("driver")
-        assert flow.page().choices == (("zadig", "driver.ok"),)
-        flow.press("zadig")                                    # without Zadig beside it, its page
-        assert hands.opened == [F.ZADIG]
-        hands.zadig.parent.mkdir()
-        hands.zadig.write_bytes(b"")
-        assert keep(flow).choices == (("zadig", "driver.open"),)
-        ran, real = [], getattr(F.os, "startfile", None)
-        for no in (False, True):                               # with it, Zadig itself, in its own folder, where zadig.ini is. The second time Windows asks and the person says no
-            def startfile(what, cwd=None, no=no):
-                ran.append((what, cwd))
-                if no:
-                    raise OSError(1223, "cancelled")
-            F.os.startfile = startfile
-            try:
-                flow.press("zadig")
-            finally:
-                F.os.startfile = real
-        assert ran == [(hands.zadig, str(hands.zadig.parent))] * 2 and len(hands.opened) == 1
-        ini = hands.zadig.with_name("zadig.ini")
-        assert "list_all = true" in ini.read_text() and "default_driver = 1\n" in ini.read_text()
-        hands.driverless = lambda: "054C 0336"                 # there Zadig shows it without the rest of the PC
-        F.os.startfile = lambda what, cwd=None: None
-        try:
-            flow.press("zadig")
-        finally:
-            F.os.startfile = real
-        assert "list_all = false" in ini.read_text()
+        assert keep(flow).key.startswith("driver busy") and flow.page().act == "busy"
+        go(flow, 25)
+        assert keep(flow).key.startswith("driver bad") and not hands.did
+        hands.unplug()
+        go(flow)
+        hands.plug()
+        go(flow, 5)
+        assert hands.did == ["check"]
+    for then in ("driver", "ready"):                           # in service mode Windows took too long: the same step goes on from there, once, without touching the cable
+        with place() as (root, clock, hands):
+            flow = F.Flow(hands, clock=clock)
+            flow.press("try")
+            late = lambda h, s: (setattr(h, "now", then), (None, "EXPECTED on a first run: the camera is in service mode", False))[1]
+            hands.at[("check", 1)] = hands.at[("check", 2)] = late
+            hands.plug()
+            go(flow, 5)
+            assert flow.fail is None and len(hands.did) == 1 or then == "ready"
+            hands.now = "ready"
+            go(flow, 5)
+            assert len(hands.did) == 2
+            assert flow.fail == ("back", "check") and keep(flow)
+            go(flow, 5)
+            assert len(hands.did) == 2
+    with place() as (root, clock, hands):                      # the camera has to stay on, and the window was closed: on opening it again, first the permission
+        flow = F.Flow(hands, clock=clock)
+        flow.press("install")
+        while flow.due() != "trial-1":
+            person(flow, hands, clock)
+        hands.wrong = lambda h, s: (None, "the write got no answer; the result is not read", True)
+        while hands.did[-1] != "trial-1":
+            person(flow, hands, clock)
+        n = len(hands.did)
+        hands.unplug()
+        hands.on = False
+        flow = F.Flow(hands, clock=clock)
+        go(flow)
+        hands.plug()
+        go(flow, 3)
+        assert keep(flow).sky == "red" and flow.page().label.startswith("stop.wait")
+        L.WAIT, real = 0, L.WAIT                               # two minutes later
+        go(flow)
+        assert keep(flow).sky == "red" and flow.page().choices == (("permit", "driver.ok"),) and len(hands.did) == n
+        flow.press("permit")
+        assert hands.now == "ready" and keep(flow).sky == "red" and flow.page().act != "buttons"
+        go(flow, 3)
+        assert hands.did[n:] == ["status"]
+        L.WAIT = real
     print("PASS  while a step runs nothing else can be pressed and the window does not close; and a PC that is not ready is told so")
 
 
@@ -539,7 +575,7 @@ def the_languages(scale):
         for k, s in w.items():
             assert s.strip() == s and s and fields(s) == fields(en[k]) and s.count("\n") == en[k].count("\n"), (lang, k)
             assert lang == "en" or s != en[k] or k in ("p2", "p3", "p4"), (lang, k, "is still in English")
-        for must in ("MSC", "2.02", "C1", "16:9", "3:2", "OPEN GATE", "BODYDATA.DAT", "libusb-win32", "Zadig"):
+        for must in ("MSC", "2.02", "C1", "16:9", "3:2", "OPEN GATE", "BODYDATA.DAT", "Python"):
             assert must in "".join(w.values()), (lang, must)
     assert {p.stem for p in (Path(W.HERE) / "texts").glob("*.json")} == set(W.LANGUAGES) and "Tragaluz" in source
     root = tk.Tk()
@@ -560,7 +596,7 @@ def the_languages(scale):
             return self.p
 
         def values(self):
-            return {"n": 27, "m": 27, "id": "054C 0E72", "failed": "12"}
+            return {"n": 27, "m": 27, "failed": "12"}
     still = Still()
     still.p, bad, n = next(iter(SEEN.values())), [], 0
     used = set()
@@ -594,7 +630,7 @@ class Real(F.Hands):
         self.cable, self.now, self.reader, self.belt, self.did = False, "none", [], False, []
 
     device, cards = lambda self: self.now, lambda self: self.reader
-    ready, rest, driverless = lambda self: True, lambda self: None, lambda self: ""
+    ready, rest, helping = lambda self: True, lambda self: None, lambda self: True
 
     def plug(self):
         self.cable, self.now = True, "ready"
