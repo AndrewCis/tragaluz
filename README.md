@@ -130,7 +130,7 @@ Open **`Tragaluz.cmd`**. It is one window, without a console, to try open gate i
 
 It speaks English, Spanish, Portuguese, French, German, Italian, Russian, Japanese, Korean and Simplified Chinese: they are on the bottom line of every screen. An AI model wrote the translations and no native speaker has reviewed them. Corrections are welcome, in `window/texts/`.
 
-> **The window is new and has not talked to a real camera yet**, only to the simulated one. Underneath, it runs the commands below, with every check that they make. Those are the ones that ran on the real camera.
+> **The window is new.** With a real camera it has done one step so far, the one that reads how open gate is. Trying it, installing it and taking it out have only been done with the simulated camera. Underneath, it runs the commands below, with every check that they make, and those did run on the real one.
 
 ### By hand
 

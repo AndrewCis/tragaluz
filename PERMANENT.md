@@ -73,7 +73,7 @@ What you get: the program is there after every battery change, without a cable. 
 
 ## The steps
 
-**With the window.** `Tragaluz.cmd`, "Install open gate", goes through all of this in the same order, and tells you when to unplug, when to take the battery out and when to wait. It runs the very same commands, one for each time you plug the cable in, and it types the phrase only after you have held the button down. It leaves the rescue copy where you tell it, looks at the card in the reader by itself, and reads the camera once more after the battery has been out. **It has only been used with the simulated camera.**
+**With the window.** `Tragaluz.cmd`, "Install open gate", goes through all of this in the same order, and tells you when to unplug, when to take the battery out and when to wait. It runs the very same commands, one for each time you plug the cable in, and it types the phrase only after you have held the button down. It leaves the rescue copy where you tell it, looks at the card in the reader by itself, and reads the camera once more after the battery has been out. **It has only installed and uninstalled in the simulated camera.**
 
 **By hand.** Open `permanent.cmd` in this folder. It shows what is done and what comes next, and you type the step. Or, in a terminal in this folder, give it the step: `.\permanent.cmd look`.
 
