@@ -122,7 +122,17 @@ py -3.12 -m venv .venv
 .venv\Scripts\python -m pip install -r requirements.txt
 ```
 
+If you skip these two lines, [the window](#use) offers to get what the camera side needs.
+
 ## Use
+
+Open **`Tragaluz.cmd`**. It is one window, without a console, to try open gate in RAM, to install it and to take it out. It asks for one thing at a time, sees when the camera is plugged in and goes on by itself. Whatever writes in the camera's permanent memory waits until you hold its button down. Blue light: all is well. Orange: do not touch the camera. Red: leave it switched on, and read.
+
+It speaks English, Spanish, Portuguese, French, German, Italian, Russian, Japanese, Korean and Simplified Chinese: they are on the bottom line of every screen. An AI model wrote the translations and no native speaker has reviewed them. Corrections are welcome, in `window/texts/`.
+
+> **The window is new and has not talked to a real camera yet**, only to the simulated one. Underneath, it runs the commands below, with every check that they make. Those are the ones that ran on the real camera.
+
+### By hand
 
 If another version is loaded, or you have used another open gate tool, take the battery out for 10 seconds first, **with the USB cable unplugged**: with it in, the camera may stay powered and keep everything. Unplug the cable and plug it back in between steps.
 
@@ -169,7 +179,7 @@ To remove it: unplug the USB cable and take the battery out for 10 seconds.
 
 ## The permanent version
 
-`permanent.cmd` can put this same program in the camera's permanent memory, so that it is there after every battery change. **It has been installed on one real camera, the author's, on 26 December 2026.** It went well there, and there is no more use behind it than that. If it goes wrong on yours, it might not switch on again. Everything above works without it.
+`Tragaluz.cmd`, or `permanent.cmd` by hand, can put this same program in the camera's permanent memory, so that it is there after every battery change. **It has been installed on one real camera, the author's, on 26 December 2026.** It went well there, and there is no more use behind it than that. If it goes wrong on yours, it might not switch on again. Everything above works without it.
 
 It goes in small steps, each one checked, and the first ones only read. It needs a rescue card, and it uses Sony's own updater as the way back if the power goes. Read [PERMANENT.md](PERMANENT.md) and [RECOVERY.md](RECOVERY.md) first. Reviews are very welcome.
 
@@ -189,6 +199,7 @@ builds everything from source and says whether the result is byte for byte what 
 | `src/ramhelper.c`, `src/status_ram.c` | what is sent over USB |
 | `src/installer.c`, `src/status.c`, `src/belt.c`, `src/mend.c`, `src/rescue_copy.c`, `tools/permanent.py` | the permanent installer and its ways back ([PERMANENT.md](PERMANENT.md)) |
 | `rescue/` | the signal and the program for a camera that does not switch on ([RECOVERY.md](RECOVERY.md)) |
+| `window/`, `Tragaluz.cmd` | the window: `plan.py` says what comes next, `flow.py` what is seen, `tragaluz.py` draws it. `tests/pretend.py` opens it with a camera that is not there |
 | `tools/gen_4224.py` | makes the tables of changes, and refuses unless the published designs, their headers and the compiled helpers all agree |
 | `tools/gen_all.py` | puts together the tables of the three sets, and says of each place when it changes |
 | `designs/` | our own designs for the sensor: 3840 × 2560 at 100p and at 95.904, and the stored records of PAL. Only the bytes that are changed; no other reading of the camera |
@@ -196,6 +207,7 @@ builds everything from source and says whether the result is byte for byte what 
 
 ## Help wanted
 
+- Someone who speaks one of the languages of the window, to read its texts.
 - Another ZV-E1 on 2.02 to run step 1 and send the report, in NTSC or in PAL.
 - Long takes at 100p, and in S&Q at 100 and 120.
 - Reading the installer with a critical eye, before anyone runs it.

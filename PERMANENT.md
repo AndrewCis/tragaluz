@@ -73,7 +73,9 @@ What you get: the program is there after every battery change, without a cable. 
 
 ## The steps
 
-Open `permanent.cmd` in this folder. It shows what is done and what comes next, and you type the step. Or, in a terminal in this folder, give it the step: `.\permanent.cmd look`.
+**With the window.** `Tragaluz.cmd`, "Install open gate", goes through all of this in the same order, and tells you when to unplug, when to take the battery out and when to wait. It runs the very same commands, one for each time you plug the cable in, and it types the phrase only after you have held the button down. It leaves the rescue copy where you tell it, looks at the card in the reader by itself, and reads the camera once more after the battery has been out. **It has only been used with the simulated camera.**
+
+**By hand.** Open `permanent.cmd` in this folder. It shows what is done and what comes next, and you type the step. Or, in a terminal in this folder, give it the step: `.\permanent.cmd look`.
 
 - **Unplug the cable and plug it back in between steps.** Do not switch the camera off unless the step says so.
 - Every step first runs against a simulated camera, reads the camera's memory back from the chip after writing, and saves its report in `reports/`.
@@ -127,6 +129,7 @@ Keep the whole `reports` folder while anything of this is in the camera. With th
 4. `src/daemon_parts.c`: the first 30 seconds after the start.
 5. `tools/start_script.py`: the start line.
 6. `tools/permanent.py`: the order of the steps, and what it says when something fails.
+7. `window/plan.py`: what the window asks for next, and what it does after each way of failing.
 
 `tests/test_permanent.py` runs without anything of Sony's. `tests/test_installer.py`, the 100 runs of the installer's real files, needs your own camera's script: run `look` first, which only reads.
 
