@@ -1,0 +1,166 @@
+{
+ "picture": "4224x2816, 2560 at 100 and 95.9",
+ "label": "4224x2816 23.98p",
+ "body": "ZV-E1 2.02",
+ "program_sha256": "8f0f4cb9fd13068737d3a99b07d60f06734241d5f258b7c3b02ca1e379e46eb7",
+ "factory_sha256": "653e36790fa01309a8d082bc5c593075c873dfb2d2fb5782f4b5983ec54253fa",
+ "line_sha256": "84c4d9bb6e2752cf659f677f9fa68a4094d1208237a8b7f4a9f22bf52043b315",
+ "line_digits": "4f639ca5",
+ "installer": [
+  "status",
+  "look",
+  "trialfile",
+  "trialsame",
+  "trialline",
+  "uninstall",
+  "install"
+ ],
+ "rescue": [
+  "kit",
+  "mendlook",
+  "mend",
+  "beltlook",
+  "beltplace",
+  "belttrial",
+  "belton",
+  "beltoff"
+ ],
+ "helpers": {
+  "status": {
+   "file": "libJit_og4224_status.so",
+   "bytes": 12720,
+   "sha256": "a671eb12e592b2af2c34a0d299bfe12739bc1da9324639a867bfcec8f916f0ec",
+   "holes": [
+    [
+     3248,
+     "ours"
+    ]
+   ],
+   "filled_sha256": "67c8686da13f123ad72109966188ed2c90138fe0dba970adf3a4fa32d8c18f80"
+  },
+  "look": {
+   "file": "libJit_og4224_look.so",
+   "bytes": 14992,
+   "sha256": "425844bcfec48d60317cd114030823a67f54fd0901189bd6f7a8b84cfdaccd6e",
+   "holes": [
+    [
+     3856,
+     "ours"
+    ]
+   ],
+   "filled_sha256": "1f3bdbb5ec1ad54cf039425f3d093d678fdfadf8d905c16a6b4de314747830cb"
+  },
+  "trialfile": {
+   "file": "libJit_og4224_trialfile.so",
+   "bytes": 14816,
+   "sha256": "98d00c560c9179cd01d896ed0fa1c946fca9f48991d13f3ec8ab543cf6fc5326",
+   "holes": [
+    [
+     3752,
+     "ours"
+    ]
+   ],
+   "filled_sha256": "357f24be137dc11ef442dd2318b80110657f25e6fa9a2e7ce2143895d9dbdd6d"
+  },
+  "trialsame": {
+   "file": "libJit_og4224_trialsame.so",
+   "bytes": 16016,
+   "sha256": "74b9f75760f0f8aacd252f939e535c40138461ce38973cfd26249837ed2b0427",
+   "holes": [
+    [
+     3952,
+     "ours"
+    ]
+   ],
+   "filled_sha256": "7c203f40b2cae94dd94a627198b6ede02909ffb56d8aa1d3af4e772a7e318ea0"
+  },
+  "trialline": {
+   "file": "libJit_og4224_trialline.so",
+   "bytes": 16864,
+   "sha256": "5ea064e1f6bf1504019e653eaf0f1027113ffd08c218c948340cdb9c555e208e",
+   "holes": [
+    [
+     4480,
+     "ours"
+    ]
+   ],
+   "filled_sha256": "c4df0ad7655ac3feebc53aba2625bda769f08a6984633d20597d3061be684a2c"
+  },
+  "uninstall": {
+   "file": "libJit_og4224_uninstall.so",
+   "bytes": 20648,
+   "sha256": "52379fcbde35e8220d5040b9971212f7c3a1d365f132c1f6652f3ff7aab4a1b5",
+   "holes": [
+    [
+     4928,
+     "stock"
+    ],
+    [
+     6692,
+     "ours"
+    ]
+   ],
+   "filled_sha256": "e5d8f696d0989a6de41744a7182b355fd5fd12ba7f13b1c71e0202dd486bc021"
+  },
+  "install": {
+   "file": "libJit_og4224_install.so",
+   "bytes": 22704,
+   "sha256": "791c2bbf548e7ac2efade3884c4f3fee3b042228c5a23e62693503331270329e",
+   "holes": [
+    [
+     6668,
+     "ours"
+    ]
+   ],
+   "filled_sha256": "432dbcd5998d4a4965e66c7c235858e0e35bffa43398530e5ea9af8cf0bad9e7"
+  },
+  "kit": {
+   "file": "libJit_og4224_kit.so",
+   "bytes": 5808,
+   "sha256": "3ea3d4fabd77b1ff51aa37b65eaccfc86378c3f4135cb580db5d8d39792b337c",
+   "holes": []
+  },
+  "mendlook": {
+   "file": "libJit_og4224_mendlook.so",
+   "bytes": 7304,
+   "sha256": "a713e6e43347f93f49f3438ba9d9efa54dd6160a04d19133c6f297a975c10e1f",
+   "holes": []
+  },
+  "mend": {
+   "file": "libJit_og4224_mend.so",
+   "bytes": 40952,
+   "sha256": "d353c09f12c4453b18cf5833b488abd21dfb906a7b0c51278fd2b9586f2f2f16",
+   "holes": []
+  },
+  "beltlook": {
+   "file": "libJit_og4224_beltlook.so",
+   "bytes": 13408,
+   "sha256": "e0c08be669159e7ad252f632329ab769cf753c15f80bad1fc7ee3ba3a18f4a77",
+   "holes": []
+  },
+  "beltplace": {
+   "file": "libJit_og4224_beltplace.so",
+   "bytes": 7384,
+   "sha256": "9d4451be21a8654b3f3568491a2f657f90d08f584b604f4a786cdac7111e9a0b",
+   "holes": []
+  },
+  "belttrial": {
+   "file": "libJit_og4224_belttrial.so",
+   "bytes": 15088,
+   "sha256": "4ef938447f9ffe550bb1ae71980c72b8d2abfdd13188a23c521ef4ed38121dc8",
+   "holes": []
+  },
+  "belton": {
+   "file": "libJit_og4224_belton.so",
+   "bytes": 13864,
+   "sha256": "326db36528e1bb020e5ca45f7b254ed578f649aee2c859ad112d76761c5d4870",
+   "holes": []
+  },
+  "beltoff": {
+   "file": "libJit_og4224_beltoff.so",
+   "bytes": 7736,
+   "sha256": "7100792d8efd8dcd5303984d90dedec882fd2d8acb052ec38440d21efa2323cc",
+   "holes": []
+  }
+ }
+}

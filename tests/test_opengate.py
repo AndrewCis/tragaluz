@@ -99,11 +99,12 @@ def main():
             lib = O.set_up(mode)
             r = w.usb(lib, raw=True)                           # the real helper, in the simulated camera
             w.wait(5)
-            if mode == "status":                               # the simulated camera's start-up script is a stand-in, and the report says so
+            if mode == "status" and E.OWN is None:             # the simulated camera's start-up script is a stand-in, and the report says so
                 assert b"start-up script: NOT THE FACTORY ONE\n" in r and not O.went_well(mode, r)
                 head, end = r.split(b"start-up script: NOT THE FACTORY ONE\n")
                 r = head + FACTORY + end[:end.rindex(b"== done")]
                 r += f"== done, bytes written before this line: {len(r)}\n".encode()
+            if mode == "status":
                 assert b"program in RAM: there, bytes=%d\n  sha256=%s\n" % (len(program), O.manifest()["program_sha256"].encode()) in r, r[:600]
                 assert b"kernel log" not in r
             assert O.whole(mode, r) and O.went_well(mode, r), (mode, r[-600:])

@@ -4,6 +4,8 @@
 
 It runs from the camera's RAM: take the battery out and the camera is stock again. *Tragaluz* is Spanish for skylight.
 
+There is also a [permanent installer](PERMANENT.md), **never run on a real camera**, and [what we found out about recovering a ZV-E1](RECOVERY.md).
+
 > **Experimental.** Tested on one camera: a ZV-E1 with firmware 2.02. This version had one afternoon of tests, on 25 December 2026, with short clips. Unofficial, not related to Sony. It may void your warranty. Use it at your own risk.
 
 ## What it does
@@ -142,10 +144,14 @@ To remove it: unplug the USB cable and take the battery out for 10 seconds.
 - What belongs to the sensor, the clock and the memory is changed in photo mode only. The encoder's side, which has one form for each size, is changed as soon as the sensor changes rate, which it does before a recording and not during it. If you press record in that very moment, the program finishes the change at once or leaves everything as it was; that moment has only been tried in the simulated camera. After a change of size the camera has to build its picture again, so the program sends the mode dial's own message, photo and then movie. If the camera does not follow, the screen says `FOTO MODE`: turn the dial to photo and back yourself.
 - The clock of 95.904 is put in only for S&Q, in photo mode, while the camera is not using it, and taken out the same way.
 - The temperatures are a second process of the same program. It only reads them, paints only its own letters, and ends when the program ends. If it fails, open gate works the same.
-- It leaves nothing in the camera's permanent memory. The USB loader puts one temporary file in the camera's service folder and deletes it at once.
-- The loader first runs the whole exchange against a simulated camera, and it can only send the three files in `dist/`, checked by SHA-256.
+- `1-check`, `2-load` and `3-status` leave nothing in the camera's permanent memory. The USB loader puts one temporary file in the camera's service folder and deletes it at once.
+- Those three first run the whole exchange against a simulated camera, and they can only send the three files in `dist/t300/`, checked by SHA-256.
 
-There is no permanent version here. One exists for the version before this one, and it passes the same tests on the computer, but it has never been installed on a real camera.
+## The permanent version
+
+`permanent.cmd` can put this same program in the camera's permanent memory, so that it is there after every battery change. **It has never been run on a real camera: yours would be the first, and it might not switch on again.** Everything above works without it.
+
+It goes in small steps, each one checked, and the first ones only read. It needs a rescue card, and it uses Sony's own updater as the way back if the power goes. Read [PERMANENT.md](PERMANENT.md) and [RECOVERY.md](RECOVERY.md) first. Reviews are very welcome.
 
 ## Build it yourself
 
@@ -153,7 +159,7 @@ There is no permanent version here. One exists for the version before this one, 
 .venv\Scripts\python -X utf8 tools\build.py --check
 ```
 
-builds everything from source and says whether the result is byte for byte what is in `dist/`. `tests\all.py` runs the tests.
+builds everything from source and says whether the result is byte for byte what is in `dist/`. `tests\all.py` runs the tests. With your own camera's script (`.\permanent.cmd look`, which only reads), `tools\build.py --script reports\installer\startBTCore.sh` also builds the completed files of the installer.
 
 | | |
 |---|---|
@@ -161,6 +167,8 @@ builds everything from source and says whether the result is byte for byte what 
 | `src/og_engine.c` | applies and undoes the changes, all or nothing |
 | `src/og_rules.c`, `src/og_safety.c` | when it may write, and when it has to stop |
 | `src/ramhelper.c`, `src/status_ram.c` | what is sent over USB |
+| `src/installer.c`, `src/status.c`, `src/belt.c`, `src/mend.c`, `src/rescue_copy.c`, `tools/permanent.py` | the permanent installer and its ways back ([PERMANENT.md](PERMANENT.md)) |
+| `rescue/` | the signal and the program for a camera that does not switch on ([RECOVERY.md](RECOVERY.md)) |
 | `tools/gen_4224.py` | makes the tables of changes, and refuses unless the published designs, their headers and the compiled helpers all agree |
 | `tools/gen_all.py` | puts together the tables of the three sets, and says of each place when it changes |
 | `designs/` | our own designs for the sensor: 3840 × 2560 at 100p and at 95.904, and the stored records of PAL. Only the bytes that are changed; no other reading of the camera |
@@ -170,6 +178,7 @@ builds everything from source and says whether the result is byte for byte what 
 
 - Another ZV-E1 on 2.02 to run step 1 and send the report, in NTSC or in PAL.
 - Long takes at 100p, and in S&Q at 100 and 120.
+- Reading the installer with a critical eye, before anyone runs it.
 - Why S&Q with capture at 30 comes out purple.
 - At which temperature the camera shuts down: if yours does, tell us the last `S` and `C` you saw.
 
@@ -187,6 +196,7 @@ This is a derived work. It would not exist without:
 | Maximapple | the hot pixel fix ([PR 49](https://github.com/ArcaneLantern/zve1-open-gate-test/pull/49)) and the 30p and 60p designs |
 | Mininoob | the seven large planes idea, through ArcaneLantern |
 | [Sony-PMCA-RE](https://github.com/ma1co/Sony-PMCA-RE) (ma1co) | the USB service protocol |
+| [ILCE-7M4-RE](https://github.com/DavidBuchanan314/ILCE-7M4-RE) (DavidBuchanan314), [zv-e10-toolkit](https://github.com/dino2048/zv-e10-toolkit) (dino2048), [sony-a7m4-custom-firmware](https://github.com/Erlla/sony-a7m4-custom-firmware) (Erlla) and [sony-a6700-powerful](https://github.com/xyzhangxin/sony-a6700-powerful) (xyzhangxin) | how this chip starts over the cable, the format of Sony's update package, and what is known about recovering these cameras |
 
 Written by Juan Cisneros with the help of AI models, which also reviewed the code. No human expert has reviewed it yet.
 

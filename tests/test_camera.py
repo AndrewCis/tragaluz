@@ -25,11 +25,17 @@ BT, DAEMON = "/usr/bin/startBTCore.sh", "/setting/opengated"
 
 STATUS, EVENTS = "/tmp_wbshd/opengated_status.txt", "/tmp_wbshd/opengated_events.txt"
 
+FROM_RAM, IN_RAM = ("t300",), "/tmp_wbshd/opengated"           # the one whose installer does not carry the program, and where it takes it from
+
 BATTERY = ("SACA LA BATERIA 10 S", "BATERIA OUT 10 S")
 
 
 def so(rate, mode):
     return (H.ROOT / "dist" / rate / f"libJit_og4224_{mode}.so").read_bytes()
+
+
+def ours(rate):
+    return (H.ROOT / "build" / rate / "opengated_lean").read_bytes()
 
 
 class Cam(E.World):
@@ -39,15 +45,9 @@ class Cam(E.World):
     def __exit__(self, *_):
         self.close()
 
-    def installed(self):
-        if self.rate in H.RAM_ONLY:                            # never on the flash: it starts from the RAM disk
-            r = self.usb(so(self.rate, "ramtest"))
-            assert "OUTCOME: RAMTEST_LAUNCHED" in r and "!!" not in r, r
-            self.wait(12)
-            return self
-        r = self.usb(so(self.rate, "install"))
-        assert "OUTCOME: PERMANENT_INSTALL_DONE" in r and "!!" not in r, r
-        self.battery_out()
+    def installed(self):                                       # from RAM: tests/test_installer.py has the other
+        r = self.usb(so(self.rate, "ramtest"))
+        assert "OUTCOME: RAMTEST_LAUNCHED" in r and "!!" not in r, r
         self.wait(12)
         return self
 
@@ -123,7 +123,7 @@ def ram_test(rate):
         w.clean()
         assert w.flash_log == [] and {p: bytes(b) for p, b in w.files.items() if not p.startswith("/tmp_wbshd")} == before, "not one write to the flash"
         s = w.usb(so(rate, "status"))
-        assert "OUTCOME: STATUS_CHECK_DONE" in s and "start-up script: NOT THE FACTORY ONE" in s and "OPEN GATE (button): rc=0" in s and w.flash_log == []
+        assert "OUTCOME: STATUS_CHECK_DONE" in s and ("start-up script: FACTORY" if E.OWN else "start-up script: NOT THE FACTORY ONE") in s and "OPEN GATE (button): rc=0" in s and w.flash_log == []
         assert "41=/dev/usb_function/ep1" in s and "scheduler 2, nice -5" in s, "the log says what was handed down"
         assert "klog" not in s and "open in the" not in s and "/proc/mounts" not in s, "no list of the camera's files, and no kernel log"
         w.battery_out()

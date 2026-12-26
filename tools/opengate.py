@@ -7,7 +7,7 @@
     opengate.py status     reads only: what the program has done since it was loaded
 
 Before it touches the USB port it runs the whole exchange against a simulated camera. With --rehearse it stops there.
-There is no command here that installs anything in the camera's permanent memory."""
+Nothing here installs anything in the camera's permanent memory: that is tools/permanent.py, and it has never been run on a real camera."""
 from __future__ import annotations
 
 import argparse

@@ -393,8 +393,12 @@ class World:
             self.usb_writes += 1
 
 
+OWN = H.ROOT / "reports/installer/startBTCore.sh"               # the one of your own camera, if `permanent.py look` has brought it
+OWN = OWN.read_bytes() if OWN.is_file() else None
+
+
 def stock_bt(rate):
-    return b"stands in for the camera's start-up script, which is Sony's and is not here\n"
+    return OWN or b"stands in for the camera's start-up script, which is Sony's and is not here\n"
 
 
 def host_address(m) -> int:
