@@ -352,7 +352,7 @@ def the_refusals():
         rc, out, sent = step("look", there={"/tmp_wbshd/readcheck_result.txt": b"another tool's"})
         assert rc == 1 and sent == [] and "NOT COMPLETED" in out, out[-900:]
         rc, out, sent = step()                                 # without a step: what is done and what comes next
-        assert rc == 0 and sent == [] and "HAS NEVER BEEN RUN ON A REAL CAMERA" in out and "Next:" in out
+        assert rc == 0 and sent == [] and "`install`, HAS NEVER BEEN RUN ON A REAL CAMERA" in out and "Next:" in out
         rc, out, sent = step("card", str(DIST / "manifest.json"))
         assert rc == 1 and "IT DOES NOT SERVE" in out and P.card_checked() is None
         assert w.flash_log == [] and w.usr.log == []

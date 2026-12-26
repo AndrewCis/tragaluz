@@ -1,8 +1,8 @@
 # The permanent installer
 
-> ## It has never been run on a real camera
+> ## Its last step, `install`, has never been run on a real camera
 >
-> Not on ours, not on anyone's. If you run it, **yours would be the first.** It has run only on a computer.
+> Every step before it, and `uninstall`, ran on **one** camera, the author's, on 26 December 2026, and went well. But no camera has yet started with the program itself installed. If you run `install`, **yours could be the first.**
 >
 > If a write goes wrong, your ZV-E1 may not switch on again. There are ways back ([RECOVERY.md](RECOVERY.md)), and none of them has yet brought back a ZV-E1 that did not switch on. Nobody here can repair your camera. It may void your warranty.
 >
@@ -33,7 +33,10 @@ What you get: the program is there after every battery change, without a cable. 
 | Tested | Where | Result |
 |---|---|---|
 | This same program, from RAM | the author's ZV-E1, 25 Dec 2026 | see the [README](README.md) |
-| `look` (of the version before), `copy`, `belt-look`, `belt-trial`, `belt-on`, `belt-off`, `compare` | the author's ZV-E1, 23 to 25 Dec 2026 | they worked. The first, the second, the third and the last only read |
+| `look`, `copy`, `belt-look`, `trial-1`, `belt-on`, `trial-2`, `trial-3`, `belt-off`, `status`, with the installer of commit 223d10e, in this order | the author's ZV-E1, 26 Dec 2026 | they worked. After each write on the script, it was read back from the chip as it had to be, and the 64 KB around it had not changed |
+| **Starting with our line in the script**, without the program: battery out, switch on, `status` | the author's ZV-E1, 26 Dec 2026, one start | it started as always. The script with the line was the one that ran, and Sony's Bluetooth program was running |
+| `belt-on`, `uninstall`, `belt-off`, battery out, switch on, `look` | the author's ZV-E1, 26 Dec 2026 | it took the line off, and there was no program to take off. The camera started, and the script and the 64 KB around it were, byte for byte, as in the first `look` |
+| `belt-trial`, `compare` | the author's ZV-E1, 25 Dec 2026 | they worked. The second only reads |
 | Sony's updater, asked for by our mark (the "belt") | the author's ZV-E1, 25 Dec 2026, **with a healthy system** | it started, and with the card in it reinstalled 2.02 whole, in 3 min 20 s |
 | The image that the camera wakes from. A ZV-E1 does not start from zero: it wakes from a copy of its memory kept in the flash, and a program could be left inside a new copy | the author's ZV-E1, read on 21 and 26 Dec 2026 | both times it was the one of Sony's firmware 2.02, by its SHA-256: this camera had not made one of its own, and nothing of ours was inside. It does not prove that a camera never makes one |
 | Installing, updating, uninstalling, starting | a simulated camera, with a failure at each read and write | 88 scenes and every single failure: none left a script that is neither Sony's nor ours without saying so |
@@ -43,8 +46,9 @@ What you get: the program is there after every battery change, without a cable. 
 
 | **Not known** | |
 |---|---|
-| `trial-1`, `trial-2`, `trial-3`, `install`, `uninstall`, `belt-place`, `mend` | **never run on any camera** |
-| Whether a real camera starts well with the line in place | nobody has seen it with ours. OpenGate Studio reports that its own start line, which is another one, started its program on a ZV-E1 2.02 |
+| `install`, `belt-place`, `mend`, and `uninstall` with the program installed | **never run on any camera** |
+| Whether the program starts well by itself from the permanent memory, and what it does there over days | nobody has seen it with ours. OpenGate Studio reports that its own start line, which is another one, started its program on a ZV-E1 2.02 |
+| Whether another ZV-E1 answers the same | all of this is from one camera, in one night |
 | What the memory chip does if the power goes in the middle of a sector | on the computer a sector is written or not. Losing the wrong sector would damage the whole `/usr` disk and not only the script |
 | Whether the updater rebuilds a real camera with a damaged system | it did in the virtual camera |
 | Reviews | AI models found problems in every round, and the last fixes have not been reviewed by a person |

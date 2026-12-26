@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The permanent installer, one small step at a time. Read PERMANENT.md and RECOVERY.md first.
 
-THIS INSTALLER HAS NEVER BEEN RUN ON A REAL CAMERA. It has run only on a computer. Yours would be the first.
+THE LAST STEP, `install`, HAS NEVER BEEN RUN ON A REAL CAMERA. The ones before it, and `uninstall`, ran on one: the author's, on 26 December 2026.
 
     permanent.py                 shows what is done, what comes next, and asks for a step
 
@@ -78,8 +78,8 @@ PHRASES = {"belt-place": "PLACE", "belt-trial": "BELT", "belt-on": "BELT ON", "b
            "trial-3": "TRIAL 3", "install": "INSTALL AT MY OWN RISK", "mend": "MEND"}
 PREVIOUS = "previous_report.bin"
 ALWAYS = """
-  !! THIS INSTALLER HAS NEVER BEEN RUN ON A REAL CAMERA. Yours would be the first.
-  It has run only on a computer: in a simulated camera, and in a virtual one with Sony's own kernel. If a write goes wrong, your ZV-E1 may not
+  !! THE LAST STEP, `install`, HAS NEVER BEEN RUN ON A REAL CAMERA. Yours could be the first.
+  The steps before it, and `uninstall`, went well on one ZV-E1, the author's, on 26 December 2026. If a write goes wrong, your ZV-E1 may not
   switch on again, and the ways back in RECOVERY.md may not work. Nobody will repair it for you. The version in RAM (2-load.cmd) does the same
   and goes away with the battery: if you can live with loading it again, use that one."""
 
